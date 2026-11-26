@@ -76,8 +76,8 @@ interface ControlsProps {
   setShaderCycleSpeed: (speed: number) => void;
   audioSync: boolean;
   setAudioSync: (sync: boolean) => void;
-  audioSource: 'mic' | 'midi';
-  setAudioSource: (source: 'mic' | 'midi') => void;
+  audioSource: 'mic' | 'midi' | 'mft';
+  setAudioSource: (source: 'mic' | 'midi' | 'mft') => void;
   midiName: string | null;
   noteMeshes: boolean;
   setNoteMeshes: (on: boolean) => void;
@@ -87,6 +87,7 @@ interface ControlsProps {
   setNoteFxMode: (mode: 'both' | 'morph' | 'pulse' | 'off') => void;
   noteSpread: number;
   setNoteSpread: (spread: number) => void;
+  timelineControls: ReactNode;
   noteLayoutControls?: ReactNode;
   modelControls?: ReactNode;
   modelBackgroundControls?: ReactNode;
@@ -423,6 +424,7 @@ export default function Controls({
   audioSync,
   setAudioSync,
   audioSource,
+  timelineControls,
   setAudioSource,
   midiName,
   noteMeshes,
@@ -825,7 +827,7 @@ export default function Controls({
                 {activeRenderer}
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2 rounded-lg border border-white/10 bg-black/30 p-1">
+            <div className="grid grid-cols-3 gap-2 rounded-lg border border-white/10 bg-black/30 p-1">
               <button
                 onClick={() => setRendererMode('webgl')}
                 aria-pressed={activeRenderer === 'webgl'}
@@ -1311,7 +1313,7 @@ export default function Controls({
 
               {audioSync && (
                 <>
-                  <div className="grid grid-cols-2 gap-2 rounded-lg border border-white/10 bg-black/30 p-1">
+                  <div className="grid grid-cols-3 gap-2 rounded-lg border border-white/10 bg-black/30 p-1">
                     <button
                       onClick={() => setAudioSource('mic')}
                       aria-pressed={audioSource === 'mic'}
@@ -1333,6 +1335,11 @@ export default function Controls({
                       type="button"
                     >
                       MIDI File
+                    </button>
+                    <button type="button" aria-pressed={audioSource === 'mft'} onClick={() => setAudioSource('mft')}
+                      className={cn("rounded-md px-2 py-1.5 text-[10px] font-bold uppercase",
+                        audioSource === 'mft' ? "bg-indigo-500/30 text-indigo-100" : "text-white/50")}>
+                      MFT timeline
                     </button>
                   </div>
 
@@ -1582,6 +1589,8 @@ export default function Controls({
                   <BandMeter />
                 </>
               )}
+
+              {timelineControls}
 
               {/* Always mounted so the ref survives source switches and the
                   window.harmonicsMidi.load() hook can set src immediately.

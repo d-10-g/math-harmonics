@@ -1,3 +1,4 @@
+import { TimelineControls } from './mft/TimelineControls';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -263,7 +264,7 @@ const MY_COMBOS_KEY = 'harmonics.mycombos.v1';
 
 // Compact music transport for MIDI sessions: play/pause, seek, time.
 function MusicTransport({ audioRef, onToggle, playing }: {
-  audioRef: React.RefObject<HTMLVideoElement | null>;
+  audioRef: React.RefObject<HTMLMediaElement | null>;
   onToggle: () => void;
   playing: boolean;
 }) {
@@ -400,7 +401,7 @@ export default function App() {
   const [audioSync, setAudioSync] = useState(AUDIO_LANDING);
   const audioSyncRef = useRef(audioSync);
   useEffect(() => { audioSyncRef.current = audioSync; }, [audioSync]);
-  const [audioSource, setAudioSource] = useState<'mic' | 'midi'>(initialShared.audioSource ?? (AUDIO_LANDING ? 'midi' : 'mic'));
+  const [audioSource, setAudioSource] = useState<'mic' | 'midi' | 'mft'>(initialShared.audioSource ?? (AUDIO_LANDING ? 'midi' : 'mic'));
   // Constellation is the default MIDI experience; the gate below keeps it
   // inert until a MIDI session is actually live, so mic users see no change.
   const [noteMeshes, setNoteMeshes] = useState(initialShared.noteMeshes ?? true);
@@ -607,8 +608,23 @@ export default function App() {
   // Without a MIDI session the button toggles the visual clock as before.
   const [audioPlaying, setAudioPlaying] = useState(false);
   const midiTransportLive = audioSync && audioSource === 'midi' && !!midiInfo;
-  const transportShowsPause = midiTransportLive ? audioPlaying : isPlaying;
+  const timelineMediaRef = useRef<HTMLAudioElement>(null);
+  const [timelinePlaying, setTimelinePlaying] = useState(false);
+  const timelineActive = audioSync && audioSource === 'mft';
+  useEffect(() => {
+    if (timelineActive) midiAudioRef.current?.pause();
+    else setTimelinePlaying(false);
+  }, [timelineActive]);
+  const transportShowsPause = timelineActive ? timelinePlaying : midiTransportLive ? audioPlaying : isPlaying;
   const toggleTransport = () => {
+    if (timelineActive) {
+      const media = timelineMediaRef.current;
+      if (media?.src) {
+        if (media.paused) void media.play().catch(() => {});
+        else media.pause();
+      }
+      return;
+    }
     const audio = midiAudioRef.current;
     if (audioSync && audioSource === 'midi' && midiInfo && audio && audio.src) {
       if (audio.paused) void audio.play().catch(() => setIsPlaying((p) => !p));
@@ -625,6 +641,7 @@ export default function App() {
     if (!audio) return;
     const midiTransport = () => audioSyncRef.current && audioSourceRef.current === 'midi';
     const onPlay = () => {
+      if (audioSourceRef.current === 'mft') { audio.pause(); return; }
       setAudioPlaying(true);
       if (midiTransport()) setIsPlaying(true);
     };
@@ -1448,16 +1465,17 @@ export default function App() {
   const currentLibraryIdRef = useRef(currentLibraryId);
   useEffect(() => { currentLibraryIdRef.current = currentLibraryId; }, [currentLibraryId]);
   const getMusicTime = useCallback(() => {
-    const audio = midiAudioRef.current;
+    const audio = audioSourceRef.current === 'mft' ? timelineMediaRef.current : midiAudioRef.current;
     return { time: audio?.currentTime ?? 0, duration: audio?.duration ?? 0 };
   }, []);
   const seekMusicBy = (deltaSeconds: number) => {
-    const audio = midiAudioRef.current;
+    const audio = timelineActive ? timelineMediaRef.current : midiAudioRef.current;
     if (audio && audio.src) audio.currentTime = Math.max(0, audio.currentTime + deltaSeconds);
   };
   const cycleLibrary = (offset: number) => {
     const index = MIDI_LIBRARY.findIndex((l) => l.id === currentLibraryIdRef.current);
     const next = MIDI_LIBRARY[((index < 0 ? (offset > 0 ? -1 : 0) : index) + offset + MIDI_LIBRARY.length) % MIDI_LIBRARY.length];
+    if (timelineActive) setAudioSource('midi');
     loadLibraryEntry(next.id);
   };
 
@@ -1879,21 +1897,21 @@ export default function App() {
             ) : (
               <GraphView
                 noteLayout={noteLayout}
-                midi={midiInfo}
+                midi={timelineActive ? null : midiInfo}
                 alphabet={pageMode === 'letters' ? alphabet : undefined}
                 setAlphabetTour={(on) => setAlphabet({ tour: on })}
-                modelScene={noteSource === 'mesh' || noteSource === 'glb' ? <ModelScene midi={midiInfo} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
+                modelScene={!timelineActive && (noteSource === 'mesh' || noteSource === 'glb') ? <ModelScene midi={midiInfo} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
                 formula={selectedFormula}
                 shader={selectedShader}
                 noteMeshes={noteMeshes && audioSync && audioSource === 'midi' && !!midiInfo}
-                midiActive={audioSync && audioSource === 'midi' && !!midiInfo}
-                midiName={midiInfo?.name ?? null}
-                musicPlaying={audioPlaying}
+                midiActive={midiTransportLive || timelineActive}
+                midiName={timelineActive ? 'MFT timeline' : midiInfo?.name ?? null}
+                musicPlaying={transportShowsPause}
                 onToggleMusic={toggleTransport}
                 onSeekMusic={seekMusicBy}
                 getMusicTime={getMusicTime}
                 onCycleLibrary={cycleLibrary}
-                libraryName={MIDI_LIBRARY.find((l) => l.id === currentLibraryId)?.name ?? null}
+                libraryName={timelineActive ? null : MIDI_LIBRARY.find((l) => l.id === currentLibraryId)?.name ?? null}
                 noteFxAmount={noteFxAmount}
                 setNoteFxAmount={setNoteFxAmount}
                 noteFxMode={noteFxMode}
@@ -1904,7 +1922,7 @@ export default function App() {
                 setNoteMeshesEnabled={setNoteMeshes}
                 xrHaptics={xrHaptics}
                 setXrHaptics={setXrHaptics}
-                noteSource={noteSource}
+                noteSource={timelineActive ? 'formula' : noteSource}
                 setNoteSource={setNoteSource}
                 meshUseMtl={meshUseMtl}
                 setMeshUseMtl={setMeshUseMtl}
@@ -1985,15 +2003,15 @@ export default function App() {
                 🔇 Playing muted · tap anywhere for sound
               </button>
             )}
-            {pageMode !== 'letters' && (noteSource === 'mesh' || noteSource === 'glb') && <div data-spatial-menu="Model status"><PlaybackStatus midi={midiInfo} getMusicTime={getMusicTime}/></div>}
+            {pageMode !== 'letters' && !timelineActive && (noteSource === 'mesh' || noteSource === 'glb') && <div data-spatial-menu="Model status"><PlaybackStatus midi={midiInfo} getMusicTime={getMusicTime}/></div>}
           </div>
 
           {/* Footer: one compact row so it survives short windows. A live
               MIDI session gets the music transport; otherwise the phase
               transport as before. */}
           <div data-spatial-menu="Transport" className="px-4 py-3 bg-[#0a0a0a]/80 border-t border-white/10 backdrop-blur-md shrink-0">
-            {midiTransportLive ? (
-              <MusicTransport audioRef={midiAudioRef} onToggle={toggleTransport} playing={audioPlaying} />
+            {midiTransportLive || timelineActive ? (
+              <MusicTransport audioRef={timelineActive ? timelineMediaRef : midiAudioRef} onToggle={toggleTransport} playing={transportShowsPause} />
             ) : (
               <>
                 <div className="flex justify-between text-[10px] font-mono text-white/40 mb-2 uppercase tracking-tighter">
@@ -2114,6 +2132,10 @@ export default function App() {
           setAlphabet={setAlphabet}
           midiLibrary={MIDI_LIBRARY.map(({ id, name }) => ({ id, name }))}
           onSelectLibrary={loadLibraryEntry}
+          timelineControls={<TimelineControls enabled={timelineActive} mediaRef={timelineMediaRef} onPlayback={playing => {
+            setTimelinePlaying(playing);
+            if (timelineActive) setIsPlaying(playing);
+          }} />}
           audioFileError={audioFileError}
           onLoadMidiFile={(files) => { void loadMidiFiles(files); }}
           onLoadAudioFile={(file) => {

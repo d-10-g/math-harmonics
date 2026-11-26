@@ -25,6 +25,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm run validate:mft
       - run: npm run validate:midi
       - run: npm run validate:prism
       - run: npm run validate:prism-channels

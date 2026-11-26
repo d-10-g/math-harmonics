@@ -4,6 +4,12 @@ An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **
 
 **Live:** https://d-10-g.github.io/math-harmonics/
 
+## v2.23.0 — MFT audio timelines
+
+Choose **Audio Sync → MFT timeline**, select a local `.mft` directory, then press Play. For a WAV timeline, also select the original WAV. Timelines imported from MP3, M4A or AIFF carry the decoded playback WAV. The reader verifies the recording before enabling playback. **Strict causal** presents each measurement when its analysis window completes. **Perceptual center** aligns it to the sound that produced it. Seeking resamples the low, mid and high bands at the playhead. Enriched timelines can also show spectral centroid, low-band stereo width, harmonic shifts and acoustic events. The shared VR controls use the browser picker for local files.
+
+To build a timeline locally, enter `vendor/MFT-Kit` and run `python3 -B -m mftkit build "/path/to/song.wav" "/path/to/song.mft"` with Python 3.12+ on macOS or Linux. MP3, M4A and AIFF import requires macOS. The browser loads the reader on demand. The extractor and calibrations are self-contained in [the upstream kit](vendor/MFT-Kit/README.md). This copy comes from MFL’s tagged MFT Kit 1.4.0 runtime archive (SHA-256 `5ad45c97a7113ef47bd58ea4f42a30c5a05a81d178a0b8d1cc6d5874e5865f05`). Harmonic.OS playback and visualization glue lives in `src/mft/`.
+
 ## v2.22.0 — Auto cast and equal-size metamorphoses
 
 - **Auto director → Auto cast · meshes + materials** lets every sounding MIDI channel change its visual character with each musical phrase. Pitch, articulation, dynamics, and instrument guide a curated mix of animated Ernie/Kira rigs, OBJ sculptures, built-in shapes, and all 23 physical materials; occasional voices carry the original spectrum shader. Every channel changes source and surface, with distinct surfaces across channels. Auto cast is optional and leaves your saved manual choices available when switched off.

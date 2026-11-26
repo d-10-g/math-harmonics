@@ -47,7 +47,7 @@ export type SharedState = {
   autoPilotShuffle?: boolean;
   postFX?: boolean;
   bloomIntensity?: number;
-  audioSource?: 'mic' | 'midi';
+  audioSource?: 'mic' | 'midi' | 'mft';
   noteMeshes?: boolean;
   noteFxAmount?: number;
   noteFxMode?: 'both' | 'morph' | 'pulse' | 'off';
@@ -111,7 +111,7 @@ function parseParams(params: URLSearchParams): SharedState {
   state.cycleFavoritesOnly = flag('cf');
   state.autoPilotShuffle = flag('sh');
   state.postFX = flag('fx');
-  state.audioSource = oneOf(read('asrc'), ['mic', 'midi'] as const);
+  state.audioSource = oneOf(read('asrc'), ['mic', 'midi', 'mft'] as const);
   state.noteMeshes = flag('nm');
   const noteFx = read('nfa');
   if (noteFx !== undefined && Number.isFinite(parseFloat(noteFx))) state.noteFxAmount = Math.min(8, Math.max(0, parseFloat(noteFx)));

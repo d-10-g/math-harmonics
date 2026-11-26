@@ -1,0 +1,37 @@
+{
+  "chromatic_1_chan": {
+    "mid": "91a119795a59da0be0b0935975d94ddb5b5dbc8fd723e0c9ebe666721aaaefdf",
+    "middt": "9f78dabb13d02c2d311c297cebdd41109f79f6416dc4ccad9a29fa5847ceabf2",
+    "wav": "2d06ee0f6aa4063d9945df04de7c434b2e585c89cb3d1d894cd27f483b08fef2"
+  },
+  "chromatic_2_chan": {
+    "mid": "0898965c29e22ec7d2237b3b07d823cff2c58bc6cdecd146bf0962ffd34cc913",
+    "middt": "eef6c40289603d0b4b096eab2296d3ae1fce569164da1858bf6eb68f9372f782",
+    "wav": "eed5990bc77a60a14288436b7d5ee41d2367c90cda03b74577c36b67b4a245a6"
+  },
+  "dmperc": {
+    "mid": "f50f6bceb358d6db9826980fe86d17214d99a725a65fc4fb333629f3622eed7b",
+    "middt": "4d1e6a460e2074d2b67b208f5b8cd773030af863209d27469dee27540fbf12fb",
+    "wav": "95245127e60e8703b910eb42cd528c3a4f085f5073fd17976937fde3d3b743bd"
+  },
+  "march of the trolls": {
+    "mid": "d1611a027be6c1e3d52181516c8ed14e601a0526edc8ddb01a70d8bc593613e4",
+    "middt": "9d6fd15f698f8b90c52cdf61bfb7cd1ec92169fe7a759de16e8c3b615629f343",
+    "wav": "6149457e1c2bc5849cb2143c89351f4aef2540292183dfca566b5884a5cf1dbb"
+  },
+  "megalo_endeka": {
+    "mid": "2e0bf651d41b4669590a863d6b593fa3e60aa8fa99fc026cd3b7aaadd9091781",
+    "middt": "32f205a6e61d3a0af2ce75de1127247c0de9a6c8c7c415870865b9b74484676e",
+    "wav": "92a05cde0df8d5331b6a7a4176e5abe0e04b55ebdd7199ed9c42c891880aa470"
+  },
+  "neptune": {
+    "mid": "6a776c9689a6e0c1763ad85d5f980d1d6b257382ddcb852d9beea6c5b3f67dbb",
+    "middt": "6d85c5498af3dee8a4c841c30890fe3d5932773949073aef8850aefc0d1945cb",
+    "wav": "82412cc471f51c709a41c9cf5fd6039f7abdad3d12fedf826f0a7623b1fb61c0"
+  },
+  "squee": {
+    "mid": "cd9cb6ae1911add3e368d950bea65a669a0b327777b6ce0533c757c263f2210b",
+    "middt": "d785345019f6074414cc9882aab33e4312668c7d99581a6b440eda73d074e833",
+    "wav": "70ba7472ca3670406b59f582897ec219f8752ae9e8a5d424be31afe1b694570b"
+  }
+}

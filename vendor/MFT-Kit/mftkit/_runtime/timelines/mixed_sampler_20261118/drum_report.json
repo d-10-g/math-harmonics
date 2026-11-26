@@ -1,0 +1,214 @@
+{
+  "march": {
+    "calibration": {
+      "parent_sha256": "ef036529340bce805aaabf4f5b550eecece5979b68e23d116e8aa4f1f38423a2",
+      "percussion_manifest_sha256": "1f073c19361a2e7a68e4274d3674e02b83033f67bcecba0731bdea4b3cbd9b4d",
+      "plan_sha256": "ed3d3e5c062d4338e37d7071430361e75627ca3d1fe547394b64884564fcd358",
+      "ranges_frames": [
+        [
+          44100,
+          3808432
+        ],
+        [
+          3861352,
+          5504989
+        ],
+        [
+          5557909,
+          8473964
+        ]
+      ],
+      "schema": "mfl-drum-lane-calibration/0.1.0",
+      "source_sha256": "6149457e1c2bc5849cb2143c89351f4aef2540292183dfca566b5884a5cf1dbb",
+      "status": "no explicit drum lane",
+      "track_ids": []
+    },
+    "test_drum_times": 0
+  },
+  "neptune": {
+    "all_flux": {
+      "extra": 360,
+      "f1": 0.015209125475285171,
+      "matched": 4,
+      "missed": 158,
+      "precision": 0.01098901098901099,
+      "recall": 0.024691358024691357
+    },
+    "calibration": {
+      "coefficients": [
+        0.6128937129564047,
+        -0.04502350060713743,
+        0.006817187018221987,
+        -0.025381893020952017,
+        0.05662857827164695,
+        0.006959628338219626,
+        0.15532664250546263,
+        -0.2843455220474593
+      ],
+      "dev_refs": 1,
+      "fit_negatives": 362,
+      "fit_positives": 29,
+      "parent_sha256": "40d54f20b1d4dc1bace7d6bcb9bb7f547fa4a03768d00989c138d18fe5efe6f4",
+      "percussion_manifest_sha256": "b079aab5838d79bfcd795b73c2130d3746fee97d466c5e9a8caa87a84525c897",
+      "plan_sha256": "ed3d3e5c062d4338e37d7071430361e75627ca3d1fe547394b64884564fcd358",
+      "ranges_frames": [
+        [
+          44100,
+          9148197
+        ],
+        [
+          9201117,
+          13217983
+        ],
+        [
+          13270903,
+          20340108
+        ]
+      ],
+      "schema": "mfl-drum-lane-calibration/0.1.0",
+      "source_sha256": "82412cc471f51c709a41c9cf5fd6039f7abdad3d12fedf826f0a7623b1fb61c0",
+      "status": "fitted",
+      "threshold": 0.1,
+      "track_ids": [
+        16
+      ],
+      "validation_f1": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "full_map": {
+      "model_sha256": "125aaa9be6d6a3bfcd6c5bb9a972125866eebde9027adeb7c7bb0824f2d94e59",
+      "parent_manifest_sha256": "40d54f20b1d4dc1bace7d6bcb9bb7f547fa4a03768d00989c138d18fe5efe6f4",
+      "payload_sha256": "7627988992de86b71a4384ef8029903d150ca83e04bde3fc129d0789cbb5e90c",
+      "percussion_manifest_sha256": "b079aab5838d79bfcd795b73c2130d3746fee97d466c5e9a8caa87a84525c897",
+      "rows": 954,
+      "schema": "mfl-drum-lane-events/0.1.0",
+      "source": {
+        "channels": 2,
+        "encoding": "PCM_S16LE",
+        "frame_count": 20348928,
+        "sample_rate_hz": 44100,
+        "sha256": "82412cc471f51c709a41c9cf5fd6039f7abdad3d12fedf826f0a7623b1fb61c0"
+      },
+      "track_ids": [
+        16
+      ]
+    },
+    "selected": {
+      "extra": 360,
+      "f1": 0.015209125475285171,
+      "matched": 4,
+      "missed": 158,
+      "precision": 0.01098901098901099,
+      "recall": 0.024691358024691357
+    },
+    "shifted": {
+      "extra": 361,
+      "f1": 0.011406844106463879,
+      "matched": 3,
+      "missed": 159,
+      "precision": 0.008241758241758242,
+      "recall": 0.018518518518518517
+    },
+    "test_drum_times": 162
+  },
+  "squee": {
+    "all_flux": {
+      "extra": 155,
+      "f1": 0.4306784660766962,
+      "matched": 73,
+      "missed": 38,
+      "precision": 0.3201754385964912,
+      "recall": 0.6576576576576577
+    },
+    "calibration": {
+      "coefficients": [
+        0.5237685776736022,
+        -0.10568538993393646,
+        0.23381016911735322,
+        -0.16734001685852362,
+        0.037875053702377814,
+        0.001340183972729788,
+        0.1362972390039136,
+        -0.19063116896450635
+      ],
+      "dev_refs": 55,
+      "fit_negatives": 210,
+      "fit_positives": 100,
+      "parent_sha256": "f30d536c319fd0e050fc4e384f808f2a1d693235032a3dc0a76e1c5806af66d1",
+      "percussion_manifest_sha256": "e47f030383fca18ac10b2afdd21088a7f9a323c88e9ee3b302b6980bff0f8c8b",
+      "plan_sha256": "ed3d3e5c062d4338e37d7071430361e75627ca3d1fe547394b64884564fcd358",
+      "ranges_frames": [
+        [
+          48000,
+          4643575
+        ],
+        [
+          4701175,
+          6711653
+        ],
+        [
+          6769253,
+          10330790
+        ]
+      ],
+      "schema": "mfl-drum-lane-calibration/0.1.0",
+      "source_sha256": "70ba7472ca3670406b59f582897ec219f8752ae9e8a5d424be31afe1b694570b",
+      "status": "fitted",
+      "threshold": 0.55,
+      "track_ids": [
+        1
+      ],
+      "validation_f1": [
+        0.3783783783783784,
+        0.3783783783783784,
+        0.39325842696629215,
+        0.4473684210526316,
+        0.5333333333333333,
+        0.5742574257425742,
+        0.07017543859649122
+      ]
+    },
+    "full_map": {
+      "model_sha256": "1f73f1164f88155fe9be32e3a53d550828df8553d3d80079f4001a657c121d16",
+      "parent_manifest_sha256": "f30d536c319fd0e050fc4e384f808f2a1d693235032a3dc0a76e1c5806af66d1",
+      "payload_sha256": "1de27770016fa5acfbad29d1c6db6da60797be29c4d393801468f59b4d6fb4ed",
+      "percussion_manifest_sha256": "e47f030383fca18ac10b2afdd21088a7f9a323c88e9ee3b302b6980bff0f8c8b",
+      "rows": 236,
+      "schema": "mfl-drum-lane-events/0.1.0",
+      "source": {
+        "channels": 2,
+        "encoding": "PCM_S16LE",
+        "frame_count": 10497083,
+        "sample_rate_hz": 48000,
+        "sha256": "70ba7472ca3670406b59f582897ec219f8752ae9e8a5d424be31afe1b694570b"
+      },
+      "track_ids": [
+        1
+      ]
+    },
+    "selected": {
+      "extra": 31,
+      "f1": 0.5656565656565656,
+      "matched": 56,
+      "missed": 55,
+      "precision": 0.6436781609195402,
+      "recall": 0.5045045045045045
+    },
+    "shifted": {
+      "extra": 82,
+      "f1": 0.050505050505050504,
+      "matched": 5,
+      "missed": 106,
+      "precision": 0.05747126436781609,
+      "recall": 0.04504504504504504
+    },
+    "test_drum_times": 111
+  }
+}

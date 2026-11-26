@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'unsafe-inline'; media-src blob:; connect-src 'none'">
+<title>MFT · Signal player</title>
+<style>
+:root{color-scheme:dark;font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0b1219;color:#e6ecf2}
+*{box-sizing:border-box}body{margin:0}main{width:min(1100px,94vw);margin:4vh auto}header,.files,.stagefoot,.meters{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header{justify-content:space-between;margin:0 0 1.2rem}h1{font-size:clamp(1.65rem,3vw,2.7rem);letter-spacing:-.055em;margin:0}
+.files label{position:relative;background:#1e2b36;border:1px solid #3f505d;border-radius:7px;padding:.65rem .95rem;font-weight:600;cursor:pointer}
+.files label:focus-within{outline:2px solid #80f7cd}.files input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.stage{overflow:hidden;border:1px solid #334452;border-radius:14px;background:#091119}
+canvas{display:block;width:100%;height:clamp(240px,49vh,540px)}.stagefoot{padding:1rem 1.2rem;border-top:1px solid #263641;justify-content:space-between}
+select{padding:.35rem .5rem;border:1px solid #435665;border-radius:5px;background:#141f28;color:inherit}#frame{font: .85rem ui-monospace,monospace;color:#b5c6cf}.meters{font-size:.85rem;gap:1.4rem}.meter{display:inline-flex;align-items:center;gap:.4rem}.dot{width:.6em;height:.6em;border-radius:50%;background:var(--tone)}
+audio{width:100%;margin:1.25rem 0 .25rem}p{color:#b6c6ce;overflow-wrap:anywhere;font-size:.94rem}#status[role=alert]{color:#ffad9e}
+#acoustic-signals,#transitions{margin:1.2rem 0 0}.signals-header{font-size:.98rem;font-weight:650;margin:0 0 .55rem}
+.signals-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:1px;margin:0;padding:1px;
+  overflow:hidden;border-radius:9px;background:#334452}
+.signals-grid div{min-width:0;padding:.65rem .8rem;background:#101b24}
+.signals-grid dt{font-size:.78rem;color:#b6c6ce}.signals-grid dd{margin:.28rem 0 0;font:.95rem ui-monospace,monospace;color:#e6ecf2}
+</style><script defer src="mft.js"></script><script defer src="visual.js"></script>
+</head><body><main><header><h1>Signal player</h1><div class="files">
+<label>Choose MFT folder<input type="file" id="package" webkitdirectory multiple aria-label="Choose MFT folder"></label>
+<label id="wav-picker">Choose original WAV<input type="file" id="wav" accept=".wav,audio/wav" aria-label="Choose original WAV"></label>
+</div></header><div class="stage"><canvas aria-label="Three ribbons driven by low, mid and high band energy"></canvas>
+<div class="stagefoot"><div class="meters"><span class="meter" style="--tone:#74edcd"><i class="dot"></i>Low band</span><span class="meter" style="--tone:#ffbb73"><i class="dot"></i>Mid band</span><span class="meter" style="--tone:#adadff"><i class="dot"></i>High band</span></div><label>Timing <select id="alignment"><option value="causal">Strict causal</option><option value="visual">Perceptual center</option></select></label><output id="frame">Frame —</output></div></div>
+<audio controls preload="auto" aria-label="Recording playback"></audio>
+<p id="status" role="status">Choose the .mft folder to play.</p>
+<section id="acoustic-signals" aria-labelledby="acoustic-signals-heading" hidden>
+<h2 class="signals-header" id="acoustic-signals-heading">Acoustic signals</h2>
+<dl class="signals-grid">
+  <div title="Power-weighted average frequency"><dt>Spectral centroid</dt><dd>—</dd></div>
+  <div title="Spread of spectral power around the centroid"><dt>Spectral bandwidth</dt><dd>—</dd></div>
+  <div title="Frequency containing 85% of spectral power at or below it"><dt>85% rolloff</dt><dd>—</dd></div>
+  <div title="Spectral flatness ranges from 0 to 1"><dt>Spectral flatness</dt><dd>—</dd></div>
+  <div title="Peak level divided by RMS level, expressed in decibels"><dt>Crest factor</dt><dd>—</dd></div>
+  <div title="−1 is left only, 0 is balanced, and +1 is right only"><dt>Stereo balance</dt><dd>—</dd></div>
+  <div title="−1 is opposite motion and +1 is matched motion in the left and right channels"><dt>Stereo correlation</dt><dd>—</dd></div>
+  <div data-width title="Side-power fraction from 30 to 160 Hz"><dt>Low stereo width</dt><dd>—</dd></div>
+  <div data-width title="Side-power fraction from 160 to 2,000 Hz"><dt>Mid stereo width</dt><dd>—</dd></div>
+  <div data-width title="Side-power fraction from 2,000 Hz through Nyquist"><dt>High stereo width</dt><dd>—</dd></div>
+</dl></section>
+<section id="transitions" aria-labelledby="transitions-heading" hidden>
+<h2 class="signals-header" id="transitions-heading">Harmonic motion and events</h2>
+<dl class="signals-grid">
+  <div title="Pitch-class distance between adjacent one-second windows"><dt>Pitch change</dt><dd id="pitch-change">—</dd></div>
+  <div title="Pitch-class distance after the best semitone rotation"><dt>Aligned change</dt><dd id="aligned-change">—</dd></div>
+  <div title="Semitone rotation with a clear match"><dt>Candidate shift</dt><dd id="pitch-shift">—</dd></div>
+  <div><dt>Latest acoustic event</dt><dd id="latest-event">—</dd></div>
+</dl></section></main></body></html>
