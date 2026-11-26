@@ -48,6 +48,7 @@ export type SharedState = {
   postFX?: boolean;
   bloomIntensity?: number;
   audioSource?: 'mic' | 'midi' | 'mft';
+  mftView?: 'fan' | 'landscape';
   noteMeshes?: boolean;
   noteFxAmount?: number;
   noteFxMode?: 'both' | 'morph' | 'pulse' | 'off';
@@ -112,6 +113,7 @@ function parseParams(params: URLSearchParams): SharedState {
   state.autoPilotShuffle = flag('sh');
   state.postFX = flag('fx');
   state.audioSource = oneOf(read('asrc'), ['mic', 'midi', 'mft'] as const);
+  state.mftView = oneOf(read('mftv'), ['fan', 'landscape'] as const);
   state.noteMeshes = flag('nm');
   const noteFx = read('nfa');
   if (noteFx !== undefined && Number.isFinite(parseFloat(noteFx))) state.noteFxAmount = Math.min(8, Math.max(0, parseFloat(noteFx)));
@@ -190,7 +192,7 @@ function sanitizeStoredState(value: unknown): SharedState {
     showArtifacts: 'ax', showMirrors: 'mr', speed: 'sp', webgpuGeometry: 'geo', webgpuMaterial: 'mat',
     webgpuLightingPreset: 'rig', webgpuLighting: 'li', autoStyle: 'as', showEnvironment: 'env', showStarfield: 'sf',
     lineWidth: 'lw', cycleFavoritesOnly: 'cf', autoPilotShuffle: 'sh', postFX: 'fx', bloomIntensity: 'bl',
-    audioSource: 'asrc', noteMeshes: 'nm', noteFxAmount: 'nfa', noteFxMode: 'nfm', noteSpread: 'nsp',
+    audioSource: 'asrc', mftView: 'mftv', noteMeshes: 'nm', noteFxAmount: 'nfa', noteFxMode: 'nfm', noteSpread: 'nsp',
     noteSource: 'nsc', meshUseMtl: 'nml', meshAssign: 'nas', noteDisplay: 'nds', prismColor: 'pcm',
     prismSlice: 'psw', prismPerChannel: 'ppc', prismCameraFollow: 'pcf', prismCameraStyle: 'pcs', prismCameraEnergy: 'pce', prismAutoDirector: 'pad', prismAutoCast: 'pac', prismCastStyle: 'pct', prismShape: 'psh', prismFinish: 'pfi',
     prismPathSpread: 'ppd', prismTrailLength: 'ptl', prismMesh: 'pms',
@@ -264,6 +266,7 @@ export function persistSharedState(state: Required<Omit<SharedState, 'formulaId'
   params.set('fx', state.postFX ? '1' : '0');
   params.set('bl', state.bloomIntensity.toFixed(2));
   params.set('asrc', state.audioSource);
+  params.set('mftv', state.mftView);
   params.set('nm', state.noteMeshes ? '1' : '0');
   params.set('nfa', state.noteFxAmount.toFixed(2));
   params.set('nfm', state.noteFxMode);

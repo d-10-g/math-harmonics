@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
 import { packageArchive } from '../src/mft/download';
+import { validateMftVisual } from './validate-mft-visual';
 import { validateMftFolder } from './validate-mft-folder';
 import { createServer } from 'node:http';
 import { createServer as createH2Server, connect } from 'node:http2';
@@ -17,6 +18,7 @@ try {
   const kit = path.join(scratch, 'kit');
   await cp('vendor/MFT-Kit', kit, { recursive: true });
   execFileSync(process.env.MFT_PYTHON || 'python3', ['-B', 'make_demo.py'], { cwd: kit });
+  await validateMftVisual(scratch, kit);
   const demo = path.join(kit, 'demo');
   const folder = path.join(demo, 'Three bands.mft');
   const files: File[] = [];

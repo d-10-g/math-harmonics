@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { setAudioBands, clearAudioBands } from '../lib/clock';
 import { parseMidi, type ParsedMidi } from '../lib/midi';
 import { browserFolder, chooseMusicFolder, supportsDirectoryPicker, type MusicFolder } from './folder';
-import type { Alignment } from './recording';
+import type { Alignment, MftVisualTimeline } from './visualSignals';
+import { exampleFolder, exampleScore, exampleTrack } from './example';
 
 type Timeline = Awaited<ReturnType<MusicFolder['prepare']>>;
 export type Driver = 'midi' | 'mft' | 'both';
+export type StageRecording = { name: string; timeline: MftVisualTimeline };
 export type FolderScore = ParsedMidi & { name: string };
 const field = 'block w-full min-w-0 rounded border border-indigo-400/30 bg-slate-900 p-2';
 function PackageDownload({ download }: { download: () => Promise<void> }) {
@@ -27,13 +29,17 @@ function PackageDownload({ download }: { download: () => Promise<void> }) {
   </>;
 }
 
-export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver, onScore, onSelect, onRecording, onPlayback }: {
+export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver, onScore, onSelect, onRecording, onPlayback, alignment, onAlignment, view, onView }: {
   enabled: boolean; visible: boolean;
   mediaRef: RefObject<HTMLAudioElement>;
   driver: Driver; onDriver: (driver: Driver) => void;
   onScore: (score: FolderScore | null) => void;
   onSelect: () => void;
-  onRecording: (name: string | null) => void;
+  view: 'fan' | 'landscape';
+  onView: (view: 'fan' | 'landscape') => void;
+  alignment: Alignment;
+  onAlignment: (alignment: Alignment) => void;
+  onRecording: (recording: StageRecording | null) => void;
   onPlayback: (playing: boolean) => void;
 }) {
   const [folder, setFolder] = useState<MusicFolder>();
@@ -42,7 +48,6 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
   const [scoreReady, setScoreReady] = useState(false);
   const [scoreError, setScoreError] = useState('');
   const [timeline, setTimeline] = useState<Timeline>();
-  const [alignment, setAlignment] = useState<Alignment>('causal');
   const [status, setStatus] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [measurement, setMeasurement] = useState('');
@@ -52,6 +57,13 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
   const hasDirectoryPicker = supportsDirectoryPicker();
   const [retry, setRetry] = useState(0);
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (enabled && !folder) {
+      setFolder(exampleFolder);
+      setName(exampleTrack);
+      setScoreName(exampleScore);
+    }
+  }, [enabled, folder]);
   const choose = (selection: MusicFolder) => {
     setPickerError('');
     setFolder(selection);
@@ -79,8 +91,9 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
       if (request.signal.aborted) return;
       url = URL.createObjectURL(result.playbackFile);
       media.src = url;
+      if (folder === exampleFolder) media.currentTime = 12;
       setTimeline(result);
-      onRecording(name);
+      onRecording({ name, timeline: result });
       const channels = result.source.channels === 2 ? 'stereo' : 'mono';
       report(result.packageStatus + ' · ' + result.source.sample_rate_hz + ' Hz · ' + channels);
     }).catch(error => {
@@ -180,7 +193,7 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
         }} />
     </label>
     {pickerError && <div role="alert" className="break-words text-amber-200">{pickerError}</div>}
-    {folder && <label className="block">Audio in {folder.name}
+    {folder && folder !== exampleFolder && <label className="block">Audio in {folder.name}
       <select className={field} value={name} aria-label="Audio file" onChange={e => {
         const selected = e.target.value;
         onSelect();
@@ -193,6 +206,10 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
         {folder.tracks.map(track=><option key={track}>{track}</option>)}
       </select>
     </label>}
+    {folder === exampleFolder && !name && enabled && <button className={field} onClick={() => {
+      setName(exampleTrack);
+      setScoreName(exampleScore);
+    }}>Load The Rite of Spring example</button>}
     {name && timeline && !enabled && <button className={field} onClick={onSelect}>Use {name}</button>}
     {name && timeline && enabled && <>
       {folder.scores.length > 0 && <label className="block">Companion MIDI
@@ -206,14 +223,25 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
         <select className={field} aria-label="Visual driver" value={driver} onChange={e=>onDriver(e.target.value as Driver)}>
           <option value="mft">MFT · measured audio</option>
           <option value="midi" disabled={!scoreReady}>MIDI · notes and beats</option>
-          <option value="both" disabled={!scoreReady}>Both · MFT bands + MIDI notes</option>
+          <option value="both" disabled={!scoreReady}>Both · acoustic scene + score</option>
         </select>
       </label>
+      {driver !== 'midi' && <label className="block">MFT view
+        <select className={field} aria-label="MFT view" value={view} onChange={e=>onView(e.target.value as typeof view)}>
+          <option value="fan">Chroma fan</option>
+          <option value="landscape">Pitch landscape</option>
+        </select>
+        <span className="mt-1 block text-[11px] leading-relaxed text-indigo-100/70">
+          {view === 'fan' ? 'Twelve blades show pitch-class energy. The three ribbons trace bass, midrange and treble.' :
+            'The landscape plots pitch-class energy over time. Higher ridges mark stronger measurements.'}
+          {driver === 'both' && ' The foreground strip follows notes from the MIDI score.'}
+        </span>
+      </label>}
       {!folder.scores.length && <p className="text-indigo-200/80">Add a .mid or .midi file to this folder and reopen it to enable MIDI and Both.</p>}
       {scoreError && <div role="alert">{scoreError}</div>}
     </>}
     {timeline && enabled && <select aria-label="Timeline alignment" className="w-full bg-slate-900" value={alignment}
-      onChange={e => setAlignment(e.target.value as Alignment)}>
+      onChange={e => onAlignment(e.target.value as Alignment)}>
       <option value="causal">Strict causal</option><option value="visual">Perceptual center</option>
     </select>}
     <div role={failed ? 'alert' : 'status'} className="break-words">{status}</div>

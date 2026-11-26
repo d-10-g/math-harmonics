@@ -1,8 +1,11 @@
-import { TimelineControls, type Driver, type FolderScore } from './mft/TimelineControls';
+import { TimelineControls, type Driver, type FolderScore, type StageRecording } from './mft/TimelineControls';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
+
+import type { Alignment } from './mft/visualSignals';
+import MftScoreStrip from './mft/MftScoreStrip';
 
 import NoteLayoutControls from './components/NoteLayoutControls';
 import { normalizeNoteLayout } from './lib/noteLayout';
@@ -26,6 +29,8 @@ import { MIDI_LIBRARY, DEFAULT_LANDING_SCORE_ID } from './lib/musicLibrary';
 
 // The WebGPU path (three/webgpu + TSL) is a large chunk; load it only when
 // the WebGPU renderer is actually selected. Headsets default to WebGL.
+const MftLandscape = lazy(() => import('./mft/MftLandscape'));
+const MftStage = lazy(() => import('./mft/MftStage'));
 const WebGPUView = lazy(() => import('./components/WebGPUView'));
 import {
   PRESET_FORMULAS,
@@ -501,10 +506,8 @@ export default function App() {
     try { localStorage.setItem(MODE_KEY, 'audio'); } catch { /* Non-fatal. */ }
     setAudioSync(true);
     if (!timelineActive || !visualScore) {
-      if (!timelineActive || !visualScore) {
-        setAudioSource('midi');
-        if (!midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
-      }
+      setAudioSource('midi');
+      if (!midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
     }
     setAutoCycleFormula(false);
     setAutoCycleShader(false);
@@ -605,7 +608,8 @@ export default function App() {
   const [folderDriver, setFolderDriver] = useState<Driver>('mft');
   const [folderScore, setFolderScore] = useState<FolderScore | null>(null);
   const visualScore = timelineActive ? (folderDriver === 'mft' ? null : folderScore) : midiInfo;
-  const useScoreScene = !timelineActive || !!visualScore;
+  const acousticScene = timelineActive && folderDriver !== 'midi' && pageMode !== 'letters';
+  const useScoreScene = !timelineActive || (folderDriver === 'midi' && !!visualScore);
   const modelChannels=useMemo(()=>visualScore?.notes.length?[...new Set(visualScore.notes.map(n=>n.channel))].sort((a,b)=>a-b):[0,1,2,3],[visualScore]);
   const [modelBackground,setModelBackground]=useState<BackgroundChoice>('slate');
   const [hdri,setHdri]=useState<HdriFile|null>(null);
@@ -621,7 +625,11 @@ export default function App() {
   const midiTransportLive = audioSync && audioSource === 'midi' && !!midiInfo;
   const timelineMediaRef = useRef<HTMLAudioElement>(null);
   const [timelinePlayError, setTimelinePlayError] = useState('');
-  const [timelineRecording, setTimelineRecording] = useState<string | null>(null);
+  const [timelineRecording, setTimelineRecording] = useState<StageRecording | null>(null);
+  const [mftView, setMftView] = useState<'fan' | 'landscape'>(initialShared.mftView ?? 'fan');
+  const AcousticStage = mftView === 'fan' ? MftStage : MftLandscape;
+  const [alignment, setAlignment] = useState<Alignment>('causal');
+  const getTimelineTime = useCallback(() => timelineMediaRef.current?.currentTime ?? 0, []);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   useEffect(() => setTimelinePlayError(''), [timelineRecording, timelineActive]);
   useEffect(() => {
@@ -1581,7 +1589,7 @@ export default function App() {
       autoPilotShuffle,
       postFX,
       bloomIntensity,
-      audioSource,
+      audioSource, mftView,
       noteMeshes,
       noteFxAmount,
       noteFxMode,
@@ -1597,7 +1605,7 @@ export default function App() {
       ...prismFlight,
       alphabet
     });
-  }, [selectedFormula.id, selectedShader.id, rendererMode, show3D, showWireframe, showArtifacts, showMirrors, speed, webgpuGeometry, webgpuMaterial, webgpuLightingPreset, webgpuLighting, autoStyle, showEnvironment, showStarfield, lineWidth, cycleFavoritesOnly, autoPilotShuffle, postFX, bloomIntensity, audioSource, noteMeshes, noteFxAmount, noteFxMode, noteSpread, noteLayout, noteSource, meshUseMtl, meshAssign, noteDisplay, prismColor, prismSlice, prismPerChannel, prismFlight, alphabet]);
+  }, [selectedFormula.id, selectedShader.id, rendererMode, show3D, showWireframe, showArtifacts, showMirrors, speed, webgpuGeometry, webgpuMaterial, webgpuLightingPreset, webgpuLighting, autoStyle, showEnvironment, showStarfield, lineWidth, cycleFavoritesOnly, autoPilotShuffle, postFX, bloomIntensity, audioSource, mftView, noteMeshes, noteFxAmount, noteFxMode, noteSpread, noteLayout, noteSource, meshUseMtl, meshAssign, noteDisplay, prismColor, prismSlice, prismPerChannel, prismFlight, alphabet]);
 
   // Keyboard transport: Space play/pause, arrows cycle presets, F fullscreen.
   useEffect(() => {
@@ -1648,7 +1656,7 @@ export default function App() {
     // Handlers only use functional state updates and document APIs.
   }, []);
 
-  const activeRenderer = rendererMode === 'webgpu' && noteSource === 'formula' && pageMode !== 'letters' ? 'webgpu' : 'webgl';
+  const activeRenderer = !acousticScene && rendererMode === 'webgpu' && noteSource === 'formula' && pageMode !== 'letters' ? 'webgpu' : 'webgl';
   const saveSnapshot = () => {
     if (activeRenderer === 'webgpu') {
       // The WebGPU canvas must be captured inside its own render loop.
@@ -1800,9 +1808,9 @@ export default function App() {
           </button>
           <button
             data-spatial-browser onClick={() => window.dispatchEvent(new Event('math-harmonics:photo-mode'))}
-            disabled={activeRenderer !== 'webgl' || noteSource !== 'formula' || pageMode === 'letters'}
+            disabled={acousticScene || activeRenderer !== 'webgl' || noteSource !== 'formula' || pageMode === 'letters'}
             className="px-3 py-1 hover:bg-white/5 rounded-full border border-fuchsia-400/25 text-[10px] font-mono text-fuchsia-300/80 hover:text-fuchsia-200 transition-colors uppercase tracking-widest disabled:opacity-35 disabled:cursor-not-allowed"
-            title={activeRenderer === 'webgl' && noteSource === 'formula' && pageMode !== 'letters' ? 'Path-traced still of the current formula' : 'Photo mode is available for WebGL formulas; Save PNG captures this view'}
+            title={!acousticScene && activeRenderer === 'webgl' && noteSource === 'formula' && pageMode !== 'letters' ? 'Path-traced still of the current formula' : 'Photo mode is available for WebGL formulas; Save PNG captures this view'}
           >
             Photo
           </button>
@@ -1890,7 +1898,7 @@ export default function App() {
           )}
           <div className="flex-1 relative min-h-0">
             <ErrorBoundary>
-            {rendererMode === 'webgpu' && noteSource === 'formula' && pageMode !== 'letters' ? (
+            {activeRenderer === 'webgpu' ? (
               <Suspense
                 fallback={
                   <div className="flex h-full w-full items-center justify-center font-mono text-[10px] uppercase tracking-[0.2em] text-white/40">
@@ -1919,12 +1927,18 @@ export default function App() {
                 midi={visualScore}
                 alphabet={pageMode === 'letters' ? alphabet : undefined}
                 setAlphabetTour={(on) => setAlphabet({ tour: on })}
+                mftScene={acousticScene ? <Suspense fallback={null}>
+                  {timelineRecording && <AcousticStage timeline={timelineRecording.timeline} alignment={alignment}
+                    getTime={getTimelineTime} showBackdrop={showEnvironment} combined={folderDriver === 'both'}>
+                    {folderDriver === 'both' && folderScore && <MftScoreStrip midi={folderScore} getTime={getTimelineTime} />}
+                  </AcousticStage>}
+                </Suspense> : undefined}
                 modelScene={useScoreScene && (noteSource === 'mesh' || noteSource === 'glb') ? <ModelScene midi={visualScore} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
                 formula={selectedFormula}
                 shader={selectedShader}
                 noteMeshes={noteMeshes && audioSync && audioSource !== 'mic' && !!visualScore}
                 midiActive={midiTransportLive || (timelineActive && !!timelineRecording)}
-                midiName={timelineActive ? timelineRecording : midiInfo?.name ?? null}
+                midiName={timelineActive ? timelineRecording?.name ?? null : midiInfo?.name ?? null}
                 musicPlaying={transportShowsPause}
                 onToggleMusic={toggleTransport}
                 onSeekMusic={seekMusicBy}
@@ -2111,7 +2125,7 @@ export default function App() {
           setAudioSync={setAudioSync}
           audioSource={audioSource}
           setAudioSource={setAudioSource}
-          midiName={visualScore ? (() => {
+          midiName={useScoreScene && visualScore ? (() => {
             const channels = [...new Set(visualScore.notes.map((n) => n.channel))];
             const instruments = channels.slice(0, 4).map((ch) => gmInstrumentName(ch, visualScore.programs[ch]));
             const summary = channels.length > 1 ? ` · ${[...new Set(instruments)].join(' / ')}` : '';
@@ -2128,7 +2142,7 @@ export default function App() {
           noteLayoutControls={<NoteLayoutControls value={noteLayout} onChange={value => setNoteLayout(normalizeNoteLayout(value))} />}
           modelControls={<ModelChannelControls kind={modelKind} settings={modelSettings[modelKind]} channels={modelChannels} onChange={settings=>setModelSettings(prev=>({...prev,[modelKind]:settings}))} onImport={(kind,settings)=>{setModelSettings(prev=>({...prev,[kind]:settings}));setNoteSource(kind==='glb'?'glb':'mesh');}} />}
           modelBackgroundControls={<div className="space-y-2 text-xs text-white/70"><label>3D Background<select aria-label="3D Background" className="block w-full rounded bg-slate-800 p-2" value={modelBackground} onChange={e=>setModelBackground(e.target.value as BackgroundChoice)}>{(['cosmos','midnight','charcoal','slate','ivory','white','mirror','hdri'] as const).map(c=><option key={c} value={c}>{c==='hdri'?'HDRI panorama + lighting':c==='mirror'?'Mirror dome (live reflections)':c}</option>)}</select></label>{modelBackground==='hdri'&&<label className="block">Load equirectangular HDR / EXR<input aria-label="Load HDRI" type="file" accept=".hdr,.exr" onChange={e=>{const f=e.target.files?.[0];if(f){setBackgroundError('');setHdri({url:URL.createObjectURL(f),name:f.name});}e.target.value='';}}/>{hdri?.name}</label>}{backgroundError&&<p role="alert">{backgroundError}</p>}<p className="text-white/40">The mirror dome reflects the stage live. HDRIs provide panoramic backgrounds and material lighting. Gaussian splat scenes are planned for a later stage.</p></div>}
-          noteSource={noteSource}
+          noteSource={acousticScene ? 'formula' : noteSource}
           setNoteSource={setNoteSource}
           meshUseMtl={meshUseMtl}
           setMeshUseMtl={setMeshUseMtl}
@@ -2155,7 +2169,7 @@ export default function App() {
           midiLibrary={MIDI_LIBRARY.map(({ id, name }) => ({ id, name }))}
           onSelectLibrary={loadLibraryEntry}
           timelineControls={<TimelineControls enabled={timelineActive} visible={audioSync && audioSource !== 'mic'}
-            driver={folderDriver} onDriver={setFolderDriver} onScore={setFolderScore} onRecording={setTimelineRecording}
+            view={mftView} onView={setMftView} alignment={alignment} onAlignment={setAlignment} driver={folderDriver} onDriver={setFolderDriver} onScore={setFolderScore} onRecording={setTimelineRecording}
             onSelect={() => setAudioSource('mft')} mediaRef={timelineMediaRef} onPlayback={playing => {
             setTimelinePlaying(playing);
             if (playing) setTimelinePlayError('');

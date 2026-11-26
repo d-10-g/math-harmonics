@@ -3,7 +3,7 @@ import type { FlightCameraStyle } from '../lib/flightCameraStyles';
 import type { FlightCastStyle } from '../lib/flightAutoCastSettings';
 import VisualCopies from './VisualCopies';
 import { channelPath, DEFAULT_NOTE_LAYOUT, type NoteLayoutSettings } from '../lib/noteLayout';
-import { useRef, useMemo, useState, useEffect } from 'react';
+import { useRef, useMemo, useState, useEffect, useLayoutEffect } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
@@ -906,6 +906,7 @@ function buildFormulaGeometry(points: THREE.Vector3[], mode: FormulaGeometryMode
 interface GraphViewProps {
   noteLayout?: NoteLayoutSettings;
   modelScene?: React.ReactNode;
+  mftScene?: React.ReactNode;
   // Alphabet Sphere settings while the Letters page is on stage.
   alphabet?: AlphabetSettings;
   setAlphabetTour?: (on: boolean) => void;
@@ -1821,6 +1822,15 @@ function GroundShadows({ show3D }: { show3D: boolean }) {
 // composer entirely (EffectComposer and WebXR layers don't mix).
 function PostEffects({ enabled, bloom }: { enabled: boolean; bloom: number }) {
   const session = useXR((state) => state.session);
+  return enabled && !session ? <DesktopPostEffects bloom={bloom} /> : null;
+}
+
+function DesktopPostEffects({ bloom }: { bloom: number }) {
+  const gl = useThree(state => state.gl);
+  // The composer's constructor takes over clearing the shared renderer.
+  // Give direct rendering its original color/depth clear behavior on exit.
+  const [previousAutoClear] = useState(() => gl.autoClear);
+  useLayoutEffect(() => () => { gl.autoClear = previousAutoClear; }, [gl, previousAutoClear]);
   // NOTE: do not pass a ref to <Bloom> — @react-three/postprocessing
   // JSON.stringifies effect props to memoize them, and once the ref holds
   // the live effect (which references the scene graph) that stringify hits
@@ -1843,7 +1853,6 @@ function PostEffects({ enabled, bloom }: { enabled: boolean; bloom: number }) {
     }
   });
 
-  if (!enabled || session) return null;
   return (
     <EffectComposer ref={composerRef} multisampling={4}>
       {/* Threshold sits above the luminance of a well-lit pale surface so
@@ -1971,11 +1980,12 @@ function XRMusicButtons({
 // Immersive-VR surroundings: a rig-tinted dome, a sparse starfield and a
 // floor disc + grid so the void has depth and a ground reference. Hidden in
 // passthrough modes (the real room is the environment there).
-function XREnvironment({ preset, backdropVisible, showStarfield }: {
-  preset: WebGPULightingPreset; backdropVisible: boolean; showStarfield: boolean;
+function XREnvironment({ preset, backdropVisible: requestedBackdrop, showStarfield, xrBackdropOnly = false }: {
+  preset: WebGPULightingPreset; backdropVisible: boolean; showStarfield: boolean; xrBackdropOnly?: boolean;
 }) {
   const session = useXR((state) => state.session);
   const isPresenting = !!session;
+  const backdropVisible = requestedBackdrop && (!xrBackdropOnly || isPresenting);
   const blend = session?.environmentBlendMode;
   const isPassthrough = blend === 'alpha-blend' || blend === 'additive';
   const rig = lightingRigSettings(preset);
@@ -2253,13 +2263,32 @@ function DesktopOrbitControls() {
   const { gl, camera } = useThree();
   const controlsRef = useRef<any>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.target.set(0, 0, 0);
     camera.position.set(0, 0, 25);
-    if (camera instanceof THREE.PerspectiveCamera) { camera.fov = 50; camera.near = .1; camera.far = 1000; camera.updateProjectionMatrix(); }
-    const handleDoubleClick = () => controlsRef.current?.reset();
+    camera.up.set(0, 1, 0);
+    if (camera instanceof THREE.PerspectiveCamera) {
+      camera.zoom = 1;
+      camera.fov = 50;
+      camera.near = .1;
+      camera.far = 1000;
+      camera.updateProjectionMatrix();
+    }
+    controls.update();
+    controls.saveState();
+    const handleDoubleClick = () => {
+      // Flush orbit and pan inertia before returning to the saved framing.
+      const damping = controls.enableDamping;
+      controls.enableDamping = false;
+      controls.update();
+      controls.reset();
+      controls.enableDamping = damping;
+    };
     gl.domElement.addEventListener('dblclick', handleDoubleClick);
     return () => gl.domElement.removeEventListener('dblclick', handleDoubleClick);
-  }, [gl]);
+  }, [camera, gl]);
 
   return <OrbitControls ref={controlsRef} makeDefault enableDamping minDistance={6} maxDistance={70} />;
 }
@@ -2640,6 +2669,7 @@ function XRVisualThumbstickControls({ setXrVisualTransform }: { setXrVisualTrans
 export default function GraphView({
   noteLayout = DEFAULT_NOTE_LAYOUT,
   modelScene,
+  mftScene,
   alphabet,
   setAlphabetTour,
   formula,
@@ -2799,14 +2829,21 @@ export default function GraphView({
         }}
       >
         <XR store={xrStore}>
-          <CursorReadout targetRef={readoutRef} enabled={!show3D && !alphabet} />
+          <CursorReadout targetRef={readoutRef} enabled={!show3D && !alphabet && !mftScene} />
           <XRPlayerOrigin originRef={xrOriginRef} />
           <XRJoystickLocomotion originRef={xrOriginRef} />
           <XRVisualThumbstickControls setXrVisualTransform={setXrVisualTransform} />
           <XRBeatHaptics enabled={xrHaptics ?? false} />
           <XRMusicButtons midiActive={midiActive} onToggleMusic={onToggleMusic} onCycleLibrary={onCycleLibrary} />
           <XRAlphaController />
-          {alphabet ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}><AlphabetSphere settings={alphabet} onTourInterrupted={() => setAlphabetTour?.(false)} /></SpatialWrapper> : modelScene ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>{modelScene}</SpatialWrapper> : <>
+          {alphabet ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}><AlphabetSphere settings={alphabet} onTourInterrupted={() => setAlphabetTour?.(false)} /></SpatialWrapper> : mftScene ? (
+            <>
+            <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment} showStarfield={showStarfield} xrBackdropOnly />
+            <SpatialWrapper key="mft" xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>
+              {mftScene}
+            </SpatialWrapper>
+            </>
+          ) : modelScene ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>{modelScene}</SpatialWrapper> : <>
           <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment && show3D} showStarfield={showStarfield && show3D} />
           <RigEnvironment preset={webgpuLightingPreset} intensity={webgpuLighting} />
           {showMirrors && show3D && <MirrorDome radius={80} xrRadius={8} captureOffset={6} xrCaptureOffset={0.35} anchorRef={mirrorAnchorRef} />}
@@ -2934,9 +2971,9 @@ export default function GraphView({
         </XR>
       </Canvas>
       
-      {noteSource === 'prism' && (prismShape === 'glb' || prismShape === 'mixed') && prismStatus && <div data-spatial-menu="Flight status" className="pointer-events-none absolute bottom-3 left-3 right-3 text-[10px] text-cyan-100/75"><span data-spatial-status role="status" className="rounded-md border border-cyan-300/15 bg-black/65 px-2 py-1.5 backdrop-blur">{prismStatus}</span></div>}
+      {!mftScene && noteSource === 'prism' && (prismShape === 'glb' || prismShape === 'mixed') && prismStatus && <div data-spatial-menu="Flight status" className="pointer-events-none absolute bottom-3 left-3 right-3 text-[10px] text-cyan-100/75"><span data-spatial-status role="status" className="rounded-md border border-cyan-300/15 bg-black/65 px-2 py-1.5 backdrop-blur">{prismStatus}</span></div>}
 
-      {!show3D && !alphabet && (
+      {!show3D && !alphabet && !mftScene && (
         <div
           ref={readoutRef}
           className="absolute bottom-4 left-4 min-h-[22px] min-w-[130px] rounded border border-cyan-400/15 bg-black/55 px-2.5 py-1 font-mono text-[10px] text-cyan-200/80 backdrop-blur pointer-events-none"

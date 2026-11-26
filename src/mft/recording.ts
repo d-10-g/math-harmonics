@@ -1,10 +1,9 @@
 // Keep the classic upstream reader and its global API inside this lazy module.
 import '../../vendor/MFT-Kit/mft.js';
 
-export type Alignment = 'causal' | 'visual';
-interface Track {
-  atFrame(frame: number, alignment: Alignment): ArrayLike<number | null> | null;
-}
+import { chromaKinds, createVisualSampler, displayLevel, type Alignment, type SampledTrack, type TransitionTrack } from './visualSignals';
+export type { Alignment } from './visualSignals';
+
 interface Recording {
   manifest: {
     source: { sample_rate_hz: number; channels: number };
@@ -13,10 +12,10 @@ interface Recording {
   };
   playbackFile: File;
   frameAt(seconds: number): number;
-  loadTrack(id: string): Promise<Track>;
+  loadTrack(id: string): Promise<SampledTrack>;
   readMap(role: string): Promise<unknown>;
-  loadAcoustics(): Promise<Track>;
-  loadTransitions(): Promise<Track & { latestEvent(frame: number, alignment: Alignment): { type: string } | null }>;
+  loadAcoustics(): Promise<SampledTrack>;
+  loadTransitions(): Promise<TransitionTrack>;
 }
 export async function openTimeline(files: File[], original?: File, options: { verifyAll?: boolean; signal?: AbortSignal } = {}) {
   const check = () => options.signal?.throwIfAborted();
@@ -28,12 +27,22 @@ export async function openTimeline(files: File[], original?: File, options: { ve
   const { features, maps, source } = recording.manifest;
   check();
   const used = new Set<string>();
-  const bands = await Promise.all(['band_low', 'band_mid', 'band_high'].map(kind => {
+  async function loadFeature(kind: string) {
     const descriptor = features.find(feature => feature.kind === kind);
-    if (!descriptor) throw new Error('Missing timeline track: ' + kind);
+    if (!descriptor) return null;
+    check();
     used.add(descriptor.id);
     return recording.loadTrack(descriptor.id);
+  }
+  const bands = await Promise.all(['low', 'mid', 'high'].map(async band => {
+    const track = await loadFeature('band_' + band);
+    if (!track) throw new Error('Missing timeline track: band_' + band);
+    return track;
   }));
+  const attacks = [];
+  for (const kind of ['attack_low', 'attack_mid', 'attack_high']) attacks.push(await loadFeature(kind));
+  const chroma = [];
+  for (const kind of chromaKinds) chroma.push(await loadFeature(kind));
   const acoustics = maps?.acoustics ? await recording.loadAcoustics() : null;
   const transitions = maps?.transitions ? await recording.loadTransitions() : null;
   if (options.verifyAll) {
@@ -49,15 +58,13 @@ export async function openTimeline(files: File[], original?: File, options: { ve
   check();
   return {
     playbackFile: recording.playbackFile, source,
+    sampleVisual: createVisualSampler({
+      frameAt: seconds => recording.frameAt(seconds), sampleRate: source.sample_rate_hz, channels: source.channels,
+      bands, attacks, chroma, acoustics, transitions,
+    }),
     sample(seconds: number, alignment: Alignment) {
       const frame = recording.frameAt(seconds);
-      const levels = bands.map(track => {
-        const row = track.atFrame(frame, alignment);
-        let power = 0;
-        if (!row?.length) return 0;
-        for (let i = 0; i < row.length; i++) power += row[i] ** 2;
-        return Math.min(1, Math.sqrt(Math.sqrt(power / row.length)) * 1.8);
-      });
+      const levels = bands.map(track => displayLevel(track.atFrame(frame, alignment)));
       const acoustic = acoustics?.atFrame(frame, alignment);
       return { levels, centroid: acoustic?.[0], width: acoustic?.[7],
         shift: transitions?.atFrame(frame, alignment)?.[2],

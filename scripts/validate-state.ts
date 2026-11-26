@@ -17,7 +17,7 @@ const state: Required<SharedState> = {
   formulaId: 'surf-02', shaderId: 'rainbow', rendererMode: 'webgl', show3D: true, showWireframe: false,
   showArtifacts: false, showMirrors: false, speed: 1, webgpuGeometry: 'auto', webgpuMaterial: 'dichroic',
   webgpuLightingPreset: 'studio', webgpuLighting: 1.15, autoStyle: false, showEnvironment: true, showStarfield: true, lineWidth: 0.14,
-  cycleFavoritesOnly: false, autoPilotShuffle: false, postFX: true, bloomIntensity: 0.25, audioSource: 'midi',
+  cycleFavoritesOnly: false, autoPilotShuffle: false, postFX: true, bloomIntensity: 0.25, audioSource: 'midi', mftView: 'landscape',
   noteMeshes: true, noteFxAmount: 2, noteFxMode: 'both', noteSpread: 5,
   noteLayout: { geometry: 'helix', copies: 2, offset: 1, rotation: 25 },
   noteSource: 'prism', meshUseMtl: false, meshAssign: 'random', noteDisplay: 'sounding',

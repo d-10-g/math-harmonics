@@ -4,6 +4,15 @@ An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **
 
 **Live:** https://d-10-g.github.io/math-harmonics/
 
+## v2.25.0 — MFT acoustic scenes
+
+Open **Audio Sync → Music folder timeline** to see a verified 32-second excerpt of the bundled *Rite of Spring* recording. It opens paused at 0:12. Press **Play**, scrub the transport, or choose a music folder to use your own track and package.
+
+- **Chroma fan** gives each of the twelve measured pitch classes a curved blade. Four seconds of pitch history run along the blades. Three ribbons carry bass, midrange and treble energy, transient measurements mark attacks, and stereo measurements shape the ensemble in depth. Enriched packages also contribute spectral shape, harmonic motion and acoustic events.
+- **Pitch landscape** plots recent pitch-class energy as terrain. Choose the view under **MFT view** on desktop or in the VR menu. The view choice survives reloads and Copy Link. Both scenes use the recording’s playhead and selected analysis alignment.
+- **Both** adds a scrolling MIDI score in the foreground. Note height follows pitch, length follows duration including sustain, and color identifies channels. Sounding notes brighten at the playhead. **MIDI** returns to the existing score-driven stage.
+- The example uses the first 32 seconds of the project’s existing `public/demo/library/rite-of-spring.m4a` and its companion MIDI. The analysis source is a 24 kHz stereo PCM16 rendering with a 125 ms fade at the cut. The bundled ZIP contains that WAV and its MFT Kit 1.4.0 enriched package. The ordinary folder flow still verifies or builds your selected recording.
+
 ## v2.24.1 — Browser-owned music folder selection
 
 **Audio Sync → Music folder timeline → Choose music folder…** opens the browser’s directory picker. Select the folder containing the recordings, then choose an audio file. Existing packages are verified before playback. On localhost, the portable extractor can build a missing package from the selected audio and the browser can save it beside the recording when write access is granted. The status identifies whether the package was reused, saved, or built for this session.
