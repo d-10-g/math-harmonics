@@ -1,114 +1,132 @@
-import * as THREE from 'three';
-import { buildPrismPath, type PrismScoreData } from '../lib/prismTrail';
+import type { FlightEvent, FlightScore } from '../lib/flightScore';
+import type { ParsedMidi } from '../lib/midi';
 import type { Alignment, MftVisualFrame, MftVisualTimeline } from './visualSignals';
 
-export const FLIGHT_BLOCK_SECONDS = 16;
-export const FLIGHT_SPEED = 3;
-export const FLIGHT_HZ = 8;
-const emptyPath = buildPrismPath(0); // Only the MIDI camera director uses path tables.
+// Sample within the measured attack envelope (75 ms). The clock is anchored at
+// source time zero so cold preparation and a seek describe identical events.
+const HZ = 16;
+const laneLabels: Readonly<Record<number, string>> = {
+  0: 'Pitch classes', 1: 'Low band', 2: 'Mid band', 3: 'High band',
+};
+// These display positions distinguish band accents. They are not detected notes.
+const bandPositions = [38, 57, 80];
+const scoreCache = new WeakMap<MftVisualTimeline, Partial<Record<Alignment, FlightScore>>>();
 
-// Adjacent lanes are a fifth apart. The lanes weave at different depths;
-// measured pitch and bass lift the path, and stereo balance displaces it laterally.
-export function acousticLane(pitch: number, time: number, row: MftVisualFrame, out: THREE.Vector3,
-  previous: MftVisualFrame = row) {
-  const lane = (pitch * 7 % 12) / 11;
-  const phase = lane * 6.8 + time * .44;
-  const width = row.widths[1] ?? 0;
-  return out.set(
-    (lane - .5) * (15 + 2 * width) + 1.9 * Math.sin(phase) + .7 * ((row.balance ?? 0) + (previous.balance ?? 0)),
-    3.4 * Math.cos(phase) + 1.16 * Math.sin(1.7 * phase) + .57 * (row.chroma[pitch] + previous.chroma[pitch]) + .55 * row.levels[0],
-    1.4 * Math.sin(phase) + width * .8,
-  );
+// Chroma pools evidence across octaves. Weight the available band widths by
+// their measured display levels without assigning a pitch class to an octave.
+function pitchClassWidth(row: MftVisualFrame) {
+  let total = 0, weighted = 0;
+  for (let band = 0; band < row.widths.length; band++) {
+    const width = row.widths[band];
+    if (width === null) continue;
+    total += row.levels[band];
+    weighted += row.levels[band] * width;
+  }
+  return total > 0 ? weighted / total : undefined;
 }
 
-// Produce the event buffers understood by the original flight effects directly.
-// Events come from strong/rising pitch classes and band attacks. The channel
-// field identifies a rendering lane; it carries no instrument or octave claim.
-export function buildAcousticFlightBlock(timeline: MftVisualTimeline, alignment: Alignment, block: number): PrismScoreData {
-  const start = block * FLIGHT_BLOCK_SECONDS;
-  const matrices: number[] = [], birth: number[] = [], velocity: number[] = [];
-  const hues: number[] = [], lanes: number[] = [], lengths: number[] = [];
-  const transform = new THREE.Object3D();
-  let previous = timeline.sampleVisual(start - 1 / FLIGHT_HZ, alignment);
-  const blockLength = Math.min(FLIGHT_BLOCK_SECONDS, (timeline.durationSeconds ?? Infinity) - start);
-  const emit = (time: number, lane: number, energy: number, hue: number, length: number) => {
-    transform.scale.set(.36 + energy * .6, .5 + energy * .88, .64 + energy);
-    transform.updateMatrix();
-    matrices.push(...transform.matrix.elements);
-    birth.push(time); velocity.push(energy); hues.push(hue); lanes.push(lane); lengths.push(length);
-  };
-  for (let tick = 0; tick < blockLength * FLIGHT_HZ; tick++) {
-    const offset = tick / FLIGHT_HZ;
-    const time = start + offset;
-    const row = timeline.sampleVisual(time, alignment);
-    const attack = Math.max(...row.attacks);
-    const ranked = row.chroma.map((strength, pitch) => ({
-      pitch, strength, rise: Math.max(0, strength - previous.chroma[pitch]),
-    })).sort((a, b) => (b.strength + .8 * b.rise) - (a.strength + .8 * a.rise));
-    for (const [rank, voice] of ranked.slice(0, 2).entries()) {
-      const { pitch, strength, rise } = voice;
-      if (strength < .1 || strength < .55 * ranked[0].strength) continue;
-      // Preserve sustained pitches at a lower display density. The cadence is
-      // anchored to the source clock, including at the seam between two blocks.
-      if (rise < .21 && (start * FLIGHT_HZ + tick) % (rank === 0 ? 6 : 11) !== 0) continue;
-      acousticLane(pitch, time, row, transform.position, previous);
-      transform.position.z += offset * FLIGHT_SPEED;
-      const azimuth = Math.atan2(transform.position.y, transform.position.x);
-      transform.rotation.set(.3 * Math.sin(time + pitch), .25 * Math.cos(azimuth), azimuth - Math.PI / 2);
-      const energy = Math.min(1, .72 * strength + .24 * attack + .18 * row.eventPulse);
-      emit(time, pitch, energy, (pitch / 12 + .56) % 1, .18 + strength * .65);
+export async function prepareMftFlightScore(timeline: MftVisualTimeline, alignment: Alignment,
+  signal?: AbortSignal): Promise<FlightScore> {
+  signal?.throwIfAborted();
+  const cached = scoreCache.get(timeline)?.[alignment];
+  if (cached) return cached;
+  const duration = timeline.durationSeconds;
+  if (duration == null || !Number.isFinite(duration) || duration < 0) throw new Error('Missing recording duration');
+
+  const notes: FlightEvent[] = [];
+  const lastPitch = Array<number>(12).fill(-Infinity);
+  const lastBand = [-Infinity, -Infinity, -Infinity];
+  let previous = timeline.sampleVisual(-1, alignment);
+  let sliceStart = performance.now();
+  for (let tick = 0; tick < Math.ceil(duration * HZ); tick++) {
+    if (performance.now() - sliceStart >= 7) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+      sliceStart = performance.now();
     }
-    // Percussive events have their own three center lanes. They also support a
-    // recording with energy/attack measurements and no pitch-class evidence.
-    for (let b = 0; b < 3; b++) {
-      const rise = row.attacks[b] - previous.attacks[b];
-      const bandOnly = ranked[0].strength < .1 && row.levels[b] > .12
-        && (start * FLIGHT_HZ + tick + b * 3) % 8 === 0;
-      if (!bandOnly && (rise < .20 || row.attacks[b] < .25)) continue;
-      const power = Math.min(1, .65 * row.attacks[b] + .55 * row.levels[b]);
-      transform.position.set((b - 1) * 3.7 + 1.15 * Math.sin(time * .48 + b) + (row.balance ?? 0),
-        -.2 + 1.9 * Math.sin(time * .57 + b * 1.8), offset * FLIGHT_SPEED - 2);
-      transform.rotation.set(.3, time * .3 + b, .65 * b);
-      emit(time, 12 + b, power, [.08, .79, .53][b], .14 + .37 * power);
+    const time = tick / HZ;
+    const row = timeline.sampleVisual(time, alignment);
+    const emit = (lane: number, pitch: number, strength: number, length: number, stereoWidth?: number) => {
+      notes.push({ time, duration: Math.min(length, duration - time), pitch,
+        velocity: Math.max(1, Math.min(127, Math.round(strength * 127))), channel: lane,
+        track: lane, source: 'mft', pan: row.balance ?? 0, stereoWidth });
+    };
+    // The two strongest rising classes can speak together. Restrike sustained
+    // evidence more slowly and let sparse secondary classes breathe.
+    let first = -1, second = -1, high = -Infinity, next = -Infinity;
+    for (let pitch = 0; pitch < row.chroma.length; pitch++) {
+      const strength = row.chroma[pitch];
+      const salience = strength + 0.8 * Math.max(0, strength - previous.chroma[pitch]);
+      if (salience > high) { second = first; next = high; first = pitch; high = salience; }
+      else if (salience > next) { second = pitch; next = salience; }
+    }
+    const attack = Math.max(...row.attacks);
+    for (const pitch of [first, second]) {
+      if (pitch < 0) continue;
+      const strength = row.chroma[pitch];
+      if (strength < 0.1 || strength < 0.55 * row.chroma[first]) continue;
+      const rise = strength - previous.chroma[pitch];
+      const interval = rise >= 0.13 ? 0.1875 : pitch === first ? 0.75 : 1.375;
+      if (time - lastPitch[pitch] < interval) continue;
+      lastPitch[pitch] = time;
+      emit(0, 60 + pitch, 0.72 * strength + 0.24 * attack + 0.18 * row.eventPulse,
+        0.18 + strength * 0.65, pitchClassWidth(row));
+    }
+    // An attack or a sustained active band drives its own cast lane, including
+    // packages with only band-energy tracks. All gates use present/past evidence.
+    for (let band = 0; band < 3; band++) {
+      const level = row.levels[band], transient = row.attacks[band];
+      const accent = transient >= 0.25 && transient - previous.attacks[band] >= 0.12;
+      const swell = level >= 0.12 && (level - previous.levels[band] > 0.10 || time - lastBand[band] >= 1.5);
+      if ((!accent && !swell) || time - lastBand[band] < 0.25) continue;
+      lastBand[band] = time;
+      const strength = Math.min(1, 0.62 * transient + 0.60 * level + 0.15 * row.eventPulse);
+      const width = row.widths[band] ?? undefined;
+      emit(1 + band, bandPositions[band], strength, 0.14 + 0.45 * strength + 0.08 * (width ?? 0), width);
     }
     previous = row;
   }
-  return {
-    matrices: Float32Array.from(matrices), birth: Float32Array.from(birth), duration: Float32Array.from(lengths),
-    velocity: Float32Array.from(velocity), hue: Float32Array.from(hues), crowd: new Float32Array(birth.length),
-    channels: Uint8Array.from(lanes), pitches: Uint8Array.from(lanes), table: emptyPath, count: birth.length, fit: 1,
-  };
+  signal?.throwIfAborted();
+  const score: FlightScore = { notes, duration, beats: [], programs: {}, controls: [], channelLabels: laneLabels };
+  scoreCache.set(timeline, { ...scoreCache.get(timeline), [alignment]: score });
+  return score;
 }
 
-// Give the four roles in the authored MIDI cast breathing room. Each entry is
-// the first measured accent for that role after its refractory interval; a
-// future measurement can never decide whether an earlier accent gets a form.
-export function buildAcousticCast(data: PrismScoreData): PrismScoreData {
-  const selected: number[] = [];
-  const lastBirth = [-Infinity, -Infinity, -Infinity, -Infinity];
-  const roles: number[] = [];
-  for (let i = 0; i < data.count; i++) {
-    const lane = data.channels[i];
-    const role = lane >= 12 ? 2 : lane % 4;
-    if (data.birth[i] - lastBirth[role] < 2 || data.velocity[i] < .13) continue;
-    selected.push(i); roles.push(role); lastBirth[role] = data.birth[i];
+/** Mix two event sources against the recording's media clock. Prefer unused
+ * cast channels for acoustic roles, including in a sparse MIDI allocation.
+ * With a full cast they share appearance, while the source tag keeps the
+ * recording independent of the score's pedals, pitch bends and expression. */
+export function combineFlightScores(acoustic: FlightScore, midi: ParsedMidi): FlightScore {
+  const { duration } = acoustic;
+  const occupied = new Set([...Object.keys(midi.programs).map(Number), ...midi.controls.map(c => c.channel)]);
+  for (const note of midi.notes) occupied.add(note.channel);
+  const roles = [...new Set(acoustic.notes.map(note => note.channel))].sort((a, b) => a - b);
+  // Preserve a role's manual cast when its own lane is still available. Only
+  // move conflicting roles, and never move one onto another active role.
+  const spare = Array.from({ length: 16 }, (_, channel) => channel)
+    .filter(channel => !occupied.has(channel) && !roles.includes(channel));
+  const channels = new Map<number, number>();
+  const channelLabels: Record<number, string> = {};
+  for (const role of roles) {
+    const channel = occupied.has(role) ? spare.shift() ?? role : role;
+    channels.set(role, channel);
+    if (!occupied.has(channel) && acoustic.channelLabels?.[role]) channelLabels[channel] = acoustic.channelLabels[role];
   }
-  const matrices = new Float32Array(selected.length * 16);
-  const pose = new THREE.Object3D(), matrix = new THREE.Matrix4();
-  for (const [j, i] of selected.entries()) {
-    matrix.fromArray(data.matrices, i * 16).decompose(pose.position, pose.quaternion, pose.scale);
-    const role = roles[j];
-    pose.position.x = (role - 1.5) * 4.5 + .22 * pose.position.x;
-    pose.position.y = .57 * pose.position.y + Math.sin(role * 1.65 + data.birth[i] * .23) * 2;
-    pose.position.z += 2.5;
-    pose.scale.setScalar(2.8 + 2.4 * data.velocity[i]);
-    pose.updateMatrix();
-    matrices.set(pose.matrix.elements, j * 16);
+
+  // Both inputs are time ordered. Preserve authored order at ties and clip
+  // a longer companion score to the actual recording without mutating it.
+  const notes: FlightEvent[] = [];
+  let ai = 0, mi = 0;
+  while (ai < acoustic.notes.length || (mi < midi.notes.length && midi.notes[mi].time < duration)) {
+    const m = midi.notes[mi], a = acoustic.notes[ai];
+    if (m && m.time < duration && (!a || m.time <= a.time)) {
+      notes.push(m.time + m.duration <= duration ? m : { ...m, duration: duration - m.time });
+      mi++;
+    } else {
+      notes.push({ ...a, channel: channels.get(a.channel)! });
+      ai++;
+    }
   }
-  return {
-    ...data, count: selected.length, matrices, birth: Float32Array.from(selected, i => data.birth[i]),
-    duration: Float32Array.from(selected, i => data.duration[i]), velocity: Float32Array.from(selected, i => data.velocity[i]),
-    hue: Float32Array.from(selected, i => data.hue[i]), channels: Uint8Array.from(roles),
-    pitches: Uint8Array.from(selected, i => data.pitches[i]), crowd: new Float32Array(selected.length),
-  };
+  return { notes, duration, beats: midi.beats.filter(t => t <= duration),
+    controls: midi.controls.filter(c => c.time <= duration), programs: midi.programs, channelLabels };
 }

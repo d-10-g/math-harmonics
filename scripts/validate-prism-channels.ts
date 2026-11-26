@@ -55,7 +55,7 @@ for (const name of ['HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement'
 }
 window.document.body.innerHTML = `<aside data-spatial-menu="Controls"><div data-spatial-section="Prism canvas">${renderToStaticMarkup(createElement(PrismFlightControls, {
   value: { prismShape: 'glb', prismFinish: 'ornament', prismPathSpread: 1, prismTrailLength: 25, prismMesh: 'Star', prismChannels: supplied, prismEffects: {...DEFAULT_FLIGHT_EFFECTS}, prismCameraFollow: false, prismCameraStyle: 'balanced', prismCameraEnergy: 1, prismAutoDirector: false, prismAutoCast: false, prismCastStyle: 'ripple' },
-  onChange() {}, onLook() {}, meshLibrary: ['Star'], perChannel: true, midiChannels: [15, 0, 3],
+  onChange() {}, onLook() {}, meshLibrary: ['Star'], perChannel: true, channels: [15, 0, 3],
 }))}</div></aside>`;
 // React sets controlled select values on mount. Happy DOM retains SSR
 // selected attributes but can leave stale selectedIndex values while parsing
@@ -134,7 +134,7 @@ assert.deepEqual(normalizePrismChannels({
 
 window.document.body.innerHTML = `<aside data-spatial-menu="Controls"><div data-spatial-section="Prism canvas">${renderToStaticMarkup(createElement(PrismFlightControls, {
   value: { prismShape: 'mixed', prismFinish: 'ornament', prismPathSpread: 1, prismTrailLength: 25, prismMesh: 'Star', prismChannels: mixed, prismEffects: {...DEFAULT_FLIGHT_EFFECTS}, prismCameraFollow: false, prismCameraStyle: 'balanced', prismCameraEnergy: 1, prismAutoDirector: false, prismAutoCast: false, prismCastStyle: 'ripple' },
-  onChange() {}, onLook() {}, meshLibrary: ['Star'], perChannel: true, midiChannels: [3, 2, 1, 0],
+  onChange() {}, onLook() {}, meshLibrary: ['Star'], perChannel: true, channels: [3, 2, 1, 0],
 }))}</div></aside>`;
 for (const select of window.document.querySelectorAll('select')) {
   const selected = select.querySelector('option[selected]');
@@ -171,7 +171,7 @@ const editShapeToGlb = patchPrismChannel(mixed, 2, {asset: first.file}, false);
 assert.deepEqual(editShapeToGlb[2], {kind: 'glb', asset: first.file, material: 'spectrum'}, 'GLB-only source edits clear incompatible shape fields');
 window.document.body.innerHTML = `<aside data-spatial-menu="Controls"><div data-spatial-section="Prism canvas">${renderToStaticMarkup(createElement(PrismFlightControls, {
   value: { prismShape: 'glb', prismFinish: 'ornament', prismPathSpread: 1, prismTrailLength: 25, prismMesh: 'Star', prismChannels: mixed, prismEffects: {...DEFAULT_FLIGHT_EFFECTS}, prismCameraFollow: false, prismCameraStyle: 'balanced', prismCameraEnergy: 1, prismAutoDirector: false, prismAutoCast: false, prismCastStyle: 'ripple' },
-  onChange() {}, onLook() {}, meshLibrary: ['Star'], perChannel: true, midiChannels: [1, 2],
+  onChange() {}, onLook() {}, meshLibrary: ['Star'], perChannel: true, channels: [1, 2],
 }))}</div></aside>`;
 for (const select of window.document.querySelectorAll('select')) {
   const selected = select.querySelector('option[selected]');

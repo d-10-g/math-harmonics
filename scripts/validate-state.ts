@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { loadSharedState, persistSharedState, type SharedState } from '../src/lib/urlState';
 import PrismFlightControls from '../src/components/PrismFlightControls';
+import { flightShowcaseState } from '../src/lib/flightLanding';
 import { DEFAULT_FLIGHT_EFFECTS } from '../src/lib/flightEffects';
 import { readSpatialMenus } from '../src/lib/spatialMenu';
 
@@ -17,7 +18,7 @@ const state: Required<SharedState> = {
   formulaId: 'surf-02', shaderId: 'rainbow', rendererMode: 'webgl', show3D: true, showWireframe: false,
   showArtifacts: false, showMirrors: false, speed: 1, webgpuGeometry: 'auto', webgpuMaterial: 'dichroic',
   webgpuLightingPreset: 'studio', webgpuLighting: 1.15, autoStyle: false, showEnvironment: true, showStarfield: true, lineWidth: 0.14,
-  cycleFavoritesOnly: false, autoPilotShuffle: false, postFX: true, bloomIntensity: 0.25, audioSource: 'midi', mftView: 'flight', mftShowcase: 'electric-tempest',
+  cycleFavoritesOnly: false, autoPilotShuffle: false, postFX: true, bloomIntensity: 0.25, audioSource: 'midi', mftView: 'flight',
   noteMeshes: true, noteFxAmount: 2, noteFxMode: 'both', noteSpread: 5,
   noteLayout: { geometry: 'helix', copies: 2, offset: 1, rotation: 25 },
   noteSource: 'prism', meshUseMtl: false, meshAssign: 'random', noteDisplay: 'sounding',
@@ -35,6 +36,15 @@ window.history.replaceState({}, '', '/?mode=audio&asrc=mft');
 assert.equal(loadSharedState().audioSource, 'mft', 'Folder links select the folder timeline on arrival');
 window.history.replaceState({}, '', '/?mode=audio&asrc=mft#asrc=mic');
 assert.equal(loadSharedState().audioSource, 'mic', 'An explicit shared selection takes precedence');
+window.history.replaceState({}, '', '/?mode=audio&asrc=mft#mfts=electric-tempest&psh=torus');
+assert.deepEqual(loadSharedState().prismEffects, flightShowcaseState('electric-tempest').prismEffects);
+assert.equal(loadSharedState().prismShape, 'mixed', 'An old MFT link restores the actual folder preset');
+window.history.replaceState({}, '', '/#asrc=midi&mfts=electric-tempest&psh=torus');
+assert.equal(loadSharedState().prismShape, 'torus', 'An old MIDI link keeps its studio regardless of the separate folder preset');
+window.localStorage.setItem(storageKey, JSON.stringify({ ...state, audioSource: 'mft', mftShowcase: 'prism-bloom' }));
+window.location.hash = '#asrc=mft&psh=knot';
+assert.equal(loadSharedState().prismShape, 'knot', 'Shared studio edits win over legacy folder preferences');
+window.localStorage.clear();
 window.history.replaceState({}, '', '/');
 persistSharedState(state);
 const roundTrip = loadSharedState();

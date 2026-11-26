@@ -4,6 +4,12 @@ An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **
 
 **Live:** https://d-10-g.github.io/math-harmonics/
 
+## v2.27.0 — One Prism flight studio for MIDI and recordings
+
+Open **Music folder timeline → MFT view → Prism flight**. The same studio that drives MIDI flights now accepts recordings. In **Flight FX laboratory**, choose **Prism Bloom** or any of the sixteen showcases, change the shape or material of an individual channel, mix the effects, or let the **Auto director** and **Auto cast** follow the piece. Camera, trail, cast and effect edits carry across visual driver changes. The studio controls are also available in the VR menu.
+
+**MFT** draws its events from measured pitch-class accents and activity in the low, mid and high bands. The channel names identify those measurements. When the package includes stereo measurements, width opens or tightens the formation and balance places accents to the left or right. **MIDI** uses the companion score’s notes and controllers. **Both** brings the two event streams into one flight on the recording’s playhead. Chroma fan and Pitch landscape remain available for inspecting the underlying measurements. Existing MFT preset links open their look in the shared studio.
+
 ## v2.26.0 — Prism flights for recordings and a visible opening landscape
 
 In **Audio Sync → Music folder timeline**, choose a recording and select **Prism flight** under **MFT view**. Its **Flight scene** selector offers the sixteen looks from the MIDI studio, including Prism Bloom, Solar Forge and Electric Tempest. Measured pitch strength and attacks drive the original flight effects and animated cast. Recordings without a companion MIDI can use every look. **Both** adds the companion score on the same clock. New visitors start in Prism Bloom. Existing view preferences carry over.

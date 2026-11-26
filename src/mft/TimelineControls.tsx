@@ -5,7 +5,6 @@ import { browserFolder, chooseMusicFolder, supportsDirectoryPicker, type MusicFo
 import type { Alignment, MftVisualTimeline } from './visualSignals';
 import { exampleFolder, exampleScore, exampleTrack } from './example';
 import { MFT_VIEWS, type MftView } from './views';
-import { FLIGHT_SHOWCASES, type FlightShowcase } from '../lib/flightEffects';
 
 type Timeline = Awaited<ReturnType<MusicFolder['prepare']>>;
 export type Driver = 'midi' | 'mft' | 'both';
@@ -31,7 +30,7 @@ function PackageDownload({ download }: { download: () => Promise<void> }) {
   </>;
 }
 
-export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver, onScore, onSelect, onRecording, onPlayback, onAtStart, alignment, onAlignment, view, onView, showcase, onShowcase, status, setStatus }: {
+export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver, onScore, onSelect, onRecording, onPlayback, onAtStart, alignment, onAlignment, view, onView, status, setStatus }: {
   enabled: boolean; visible: boolean;
   mediaRef: RefObject<HTMLAudioElement>;
   driver: Driver; onDriver: (driver: Driver) => void;
@@ -39,8 +38,6 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
   onSelect: () => void;
   view: MftView;
   onView: (view: MftView) => void;
-  showcase: FlightShowcase;
-  onShowcase: (scene: FlightShowcase) => void;
   status: string;
   setStatus: (message: string) => void;
   alignment: Alignment;
@@ -229,7 +226,7 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
         <select className={field} aria-label="Visual driver" value={driver} onChange={e=>onDriver(e.target.value as Driver)}>
           <option value="mft">MFT · measured audio</option>
           <option value="midi" disabled={!scoreReady}>MIDI · notes and beats</option>
-          <option value="both" disabled={!scoreReady}>Both · acoustic scene + score</option>
+          <option value="both" disabled={!scoreReady}>{view === 'flight' ? 'Both · measured accents + MIDI notes' : 'Both · acoustic scene + score'}</option>
         </select>
       </label>
       {driver !== 'midi' && <label className="block">MFT view
@@ -239,14 +236,9 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
         <span className="mt-1 block text-[11px] leading-relaxed text-indigo-100/70">
           {view === 'fan' && 'Twelve blades show pitch-class energy. The three ribbons trace bass, midrange and treble.'}
           {view === 'landscape' && 'Height shows pitch-class strength. At the start, preview the opening passage. Press Play to follow its history.'}
-          {view === 'flight' && 'Measured pitches leave trails. Strong pitches and attacks trigger the flight effects.'}
-          {driver === 'both' && ' The foreground strip follows notes from the MIDI score.'}
+          {view === 'flight' && 'Pitch-class accents and bass, midrange and treble attacks drive the Prism flight studio below.'}
+          {driver === 'both' && (view === 'flight' ? ' MIDI notes join the same flight and appear in the score strip.' : ' The foreground strip follows notes from the MIDI score.')}
         </span>
-      </label>}
-      {driver !== 'midi' && view === 'flight' && <label className="block">Flight scene
-        <select className={field} aria-label="Flight scene" value={showcase} onChange={e => onShowcase(e.target.value as FlightShowcase)}>
-          {FLIGHT_SHOWCASES.map(scene => <option key={scene.id} value={scene.id}>{scene.label}</option>)}
-        </select>
       </label>}
       {!folder.scores.length && <p className="text-indigo-200/80">Add a .mid or .midi file to this folder and reopen it to enable MIDI and Both.</p>}
       {scoreError && <div role="alert">{scoreError}</div>}

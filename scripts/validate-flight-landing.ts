@@ -13,6 +13,7 @@ import { readSpatialMenus } from '../src/lib/spatialMenu';
 import { parseMidi } from '../src/lib/midi';
 
 const defaults = flightLandingState({}), jelly = flightScene('cosmic-jelly');
+assert.deepEqual(flightLandingState({ audioSource: 'mft' }).prismEffects, flightScene('prism-bloom').effects);
 assert.equal(defaults.noteSource, 'prism');
 assert.equal(defaults.prismShape, 'mixed');
 assert.deepEqual(defaults.prismChannels, jelly.channels);

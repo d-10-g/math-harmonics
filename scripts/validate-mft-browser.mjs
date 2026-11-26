@@ -8,6 +8,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
+import { build } from 'esbuild';
 
 const [origin = 'https://localhost:4198', suppliedFolder, suppliedTrack] = process.argv.slice(2);
 const url = new URL(origin);
@@ -99,6 +100,10 @@ async function verify(debug, folder) {
   const trackSelect = element('select[aria-label="Audio file"]');
   const view = element('select[aria-label="MFT view"]');
   const audio = element('audio[aria-label="Timeline audio"]');
+  const control = label => element('[aria-label=' + JSON.stringify(label) + ']');
+  const driver = control('Visual driver');
+  const companion = control('Companion MIDI');
+  const shape = control('Prism trail shape');
   const canvas = element('section canvas');
   const change = async (select, value) => {
     await js(`{const s=${select};s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))}`);
@@ -145,6 +150,10 @@ async function verify(debug, folder) {
   const track = suppliedTrack || await js(`${trackSelect}.options[1].value`);
   await change(trackSelect, track);
   await wait(`!!${view} && ${audio}.readyState >= 2`, 'verified folder recording', 180000);
+  const recording = await js(`${audio}.currentSrc`);
+  const score = await js(`${companion}?.options[1]?.value`);
+  if (await js(`${companion}?.value`)) await change(companion, '');
+  await wait(`${driver}.querySelector('[value="both"]').disabled`, 'MFT with no companion score');
   await js('document.activeElement.blur();window.scrollTo(0,0)');
   await seek(0);
   await change(view, 'landscape');
@@ -177,14 +186,151 @@ async function verify(debug, folder) {
   assert.ok(difference(opening, await frame()) < 1, 'Seeking to the start must restore the measured opening preview');
   await change(view, 'flight');
   await seek(when);
+  await wait(`!!${shape}`, 'shared Prism studio for a recording with no score');
+  await wait(`!${element('[data-spatial-menu="Flight preparation"]')}`, 'measured flight events');
+  // Exercise the actual desktop-to-XR adapter against the production DOM.
+  const spatial = await build({ entryPoints: [fileURLToPath(new URL('../src/lib/spatialMenu.ts', import.meta.url))],
+    bundle: true, write: false, format: 'iife', globalName: 'spatialQA' });
+  await js(spatial.outputFiles[0].text);
+  const xrItem = label => `spatialQA.readSpatialMenus(document).flatMap(s=>s.items).find(i=>i.label===${JSON.stringify(label)})`;
+  const xrClick = async label => {
+    const item = xrItem(label);
+    assert.ok(await js(`!!(${item}) && !${item}.disabled`), 'Missing or disabled control: ' + label);
+    await js(`${item}.element.click()`);
+  };
+  const xrSet = async (label, value) => {
+    const item = xrItem(label);
+    assert.ok(await js(`!!(${item}) && !${item}.disabled`), 'Missing or disabled control: ' + label);
+    await js(`spatialQA.setMenuValue(${item}, ${JSON.stringify(value)})`);
+    await wait(`${control(label)}.value === ${JSON.stringify(value)}`, label + ' ' + value);
+  };
+  const checkTransport = async expectedDriver => {
+    assert.equal(await js(`${control('Audio source')}.value`), 'mft');
+    assert.equal(await js(`${trackSelect}.value`), track);
+    assert.equal(await js(`${audio}.currentSrc`), recording);
+    assert.equal(await js(`${driver}.value`), expectedDriver);
+  };
+  const studioOptions = () => js(`JSON.stringify({
+    showcases:[...document.querySelectorAll('[data-spatial-section="Flight FX"] button[aria-label]')].map(b=>b.ariaLabel),
+    effects:[...document.querySelectorAll('[data-spatial-section="Flight FX"] input')].map(i=>[i.ariaLabel,i.min,i.max,i.step]),
+    shapes:[...${shape}.options].map(o=>o.value),
+    finishes:[...${control('Prism surface')}.options].map(o=>o.value),
+    cameras:[...${control('Camera follow style')}.options].map(o=>o.value)
+  })`);
+  const measuredStudio = JSON.parse(await studioOptions());
+  assert.equal(measuredStudio.showcases.length, 16);
+  assert.ok(measuredStudio.effects.length >= 13);
+  assert.deepEqual(measuredStudio.shapes, ['spectrum','sphere','crystal','torus','knot','mesh','glb','mixed']);
+  for (const label of [...measuredStudio.showcases, ...measuredStudio.effects.map(([label]) => label)]) {
+    assert.ok(await js(`!!(${xrItem(label)})`), 'Missing from VR menu: ' + label);
+  }
+  await xrClick('Prism Bloom');
+  await checkTransport('mft');
   const flight = await frame();
   assert.ok(difference(canonical, flight) > 2, 'Prism flight must render a distinct scene');
+  const capture = async name => {
+    if (!process.env.MFT_CAPTURE_DIR) return;
+    await mkdir(process.env.MFT_CAPTURE_DIR, { recursive: true });
+    const data = await js(`${canvas}.toDataURL('image/png').split(',')[1]`);
+    await writeFile(path.join(process.env.MFT_CAPTURE_DIR, name + '.png'), Buffer.from(data, 'base64'));
+  };
+  await capture('prism-bloom');
+  await xrClick('Electric Tempest');
+  assert.ok(difference(flight, await frame()) > 1, 'A second showcase must visibly change the measured flight');
+  await capture('electric-tempest');
+  for (const [label, expected] of [['Spectral ribbons', 'spectrum'], ['Ornament parade', 'sphere'],
+    ['Glass constellations', 'crystal'], ['Sculpture flight', 'mesh'], ['Animated flight', 'glb'], ['Mixed flight', 'mixed']]) {
+    await xrClick(label);
+    await wait(`${shape}.value === ${JSON.stringify(expected)}`, label);
+    if (expected === 'mesh') assert.ok(await js(`${control('Prism sculpture')}.options.length > 1`), 'OBJ library');
+    await checkTransport('mft');
+  }
+  // A stationary camera and a built-in mesh isolate event timing from camera
+  // easing and asynchronous OBJ/GLB loading during a showcase transition.
+  await xrClick('Spectral ribbons');
+  await xrClick('Clear flight FX');
+  if (await js(`${control('Camera follow')}.checked`)) await xrClick('Camera follow');
+  // Turning follow off glides back to the saved orbit. Wait for that glide
+  // to finish before using its framing as the rewind reference.
+  const settledFrame = async () => {
+    let previous = await frame();
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const current = await frame();
+      if (difference(previous, current) < 0.12) return current;
+      previous = current;
+    }
+    throw Error('The paused manual flight camera did not settle');
+  };
+  const timedFlight = await settledFrame();
   await seek(when * 0.6);
-  assert.ok(difference(flight, await frame()) > 0.05, 'Prism flight must respond to the recording’s playhead');
+  const earlier = await frame();
   await seek(when);
-  assert.ok(difference(flight, await frame()) < 1, 'Returning to the same instant must reconstruct the flight');
+  const seekDelta = difference(timedFlight, earlier);
+  const revisitDelta = difference(timedFlight, await settledFrame());
+  assert.ok(seekDelta > 0.05, 'Prism flight must respond to the recording’s playhead');
+  assert.ok(revisitDelta < 1, `Returning to the same instant must reconstruct the flight (seek ${seekDelta.toFixed(2)}, revisit ${revisitDelta.toFixed(2)})`);
+  await xrClick('Mixed flight');
+  const channel = await js(`document.querySelector('[aria-label^="Flight channel "][aria-label$=" source"]')?.ariaLabel`);
+  assert.ok(channel, 'Measured voices must populate channel assignments');
+  await xrSet(channel, 'obj');
+  const model = channel.replace(' source', ' OBJ model');
+  await xrSet(model, await js(`${control(model)}.options[1].value`));
+  await xrSet('Prism surface', 'glass');
+  await xrClick('Prism colour: slice by pitch class');
+  await xrSet('Prism slice width', '0.27');
+  await xrClick('Prism canvas: one per channel');
+  await xrSet('Prism flight divergence', '1.6');
+  await xrSet('Prism trail memory', '25');
+  await xrSet('Flight petals', '1.25');
+  const follow = control('Camera follow');
+  if (!(await js(`${follow}.checked`))) await xrClick('Camera follow');
+  await xrSet('Camera follow style', measuredStudio.cameras.find(style => style !== 'balanced'));
+  await xrSet('Camera musical energy', '1.5');
+  const director = control('Flight auto director');
+  if (!(await js(`${director}.checked`))) await xrClick('Flight auto director');
+  if (!(await js(`${control('Flight auto cast')}.checked`))) await xrClick('Flight auto cast');
+  const status = element('[data-spatial-section="Flight camera"] [role="status"]');
+  await wait(`/Phrase [0-9]+/.test(${status}?.textContent) && !!document.querySelector('[data-spatial-section="Flight camera"] [data-spatial-status]')`, 'measured director and cast');
+  const duration = await js(`${audio}.duration`);
+  if (duration > 40) {
+    const initialPhrase = await js(`${status}.textContent.match(/Phrase [0-9]+/)[0]`);
+    await seek(duration - 1);
+    await wait(`!${status}.textContent.startsWith(${JSON.stringify(initialPhrase + ' ·')})`, 'director advancing with the recording');
+  }
+  await xrSet('Flight petals', '0.65');
+  await wait(`!${director}.checked`, 'manual effects take over the director');
+  await seek(when);
+  if (score) {
+    await change(companion, score);
+    await wait(`!${driver}.querySelector('[value="both"]').disabled`, 'companion score ready');
+    await change(driver, 'both');
+    await checkTransport('both');
+    assert.ok(Math.abs(await js(`${audio}.currentTime`) - when) < 0.1, 'Driver selection must preserve position');
+    const combined = await frame();
+    await change(driver, 'midi');
+    await checkTransport('midi');
+    await wait(`!!${shape}`, 'score studio using folder audio');
+    assert.deepEqual(JSON.parse(await studioOptions()), measuredStudio);
+    assert.equal(await js(`${control('Prism trail memory')}.value`), '25');
+    assert.ok(difference(combined, await frame()) > 0.05, 'Combined and MIDI events must produce different geometry');
+    await js(`${audio}.play()`);
+    await wait(`${audio}.currentTime > ${when} + .3`, 'playing companion MIDI against folder audio');
+    const beforeSwitch = await js(`${audio}.currentTime`);
+    await change(driver, 'both');
+    await change(driver, 'mft');
+    await wait(`!${audio}.paused && ${audio}.currentTime > ${beforeSwitch}`, 'uninterrupted driver switching');
+    await checkTransport('mft');
+    await js(`${audio}.pause()`);
+  }
+  const libraryURL = new URL(url);
+  libraryURL.hash = 'asrc=midi&nsc=prism&nm=1';
+  await send('Page.navigate', { url: 'about:blank' });
+  await send('Page.navigate', { url: libraryURL.href });
+  await wait(`${control('Audio source')}?.value === 'midi' && !!${shape}`, 'standalone MIDI Prism studio');
+  assert.deepEqual(JSON.parse(await studioOptions()), measuredStudio, 'MFT and standalone MIDI must expose identical studio choices and ranges');
   assert.deepEqual(errors, []);
-  console.log(`PASS ${await js('document.title')} · ${track} · folder chooser, opening preview, orbit reset, playback, rewind and Prism flight`);
+  console.log(`PASS ${await js('document.title')} · ${track} · folder chooser, landscape, fan, shared flight, 16 showcases, six looks, channel cast, FX, XR controls, director${score ? ', MIDI and Both' : ''}`);
 }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'mft-browser-'));

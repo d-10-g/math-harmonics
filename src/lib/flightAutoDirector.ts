@@ -1,4 +1,4 @@
-import type { ParsedMidi } from './midi';
+import type { FlightScore } from './flightScore';
 import type { FlightCameraStyle } from './flightCameraStyles';
 import { normalizeFlightEffects, type FlightEffectsSettings, type FlightShowcase } from './flightEffects';
 
@@ -36,17 +36,17 @@ const INTENSE: readonly FlightShowcase[] = ['electric-tempest', 'supernova', 'ne
 
 /** Precompute a complete performance once per score. Section boundaries prefer
  * quiet quarter-note grid positions near a half-minute, without assuming 4/4.
- * The upcoming phrase's dynamics choose the visual family. No frame scans MIDI. */
-export function createFlightAutoPlan(midi: Pick<ParsedMidi, 'notes' | 'beats' | 'duration'> | null): FlightAutoPlan {
-  const lastNote = midi?.notes.reduce((end, note) => Math.max(end, finite(note.time) + Math.max(0, finite(note.duration))), 0) ?? 0;
-  const duration = Math.max(1, finite(midi?.duration ?? 0) || lastNote || 180);
+ * The upcoming phrase's dynamics choose the visual family. No frame scans the score. */
+export function createFlightAutoPlan(score: Pick<FlightScore, 'notes' | 'beats' | 'duration'> | null): FlightAutoPlan {
+  const lastNote = score?.notes.reduce((end, note) => Math.max(end, finite(note.time) + Math.max(0, finite(note.duration))), 0) ?? 0;
+  const duration = Math.max(1, finite(score?.duration ?? 0) || lastNote || 180);
   // Bound auxiliary storage for unusually long scores. Normal music uses 2s bins.
   const binSeconds = Math.max(BIN_SECONDS, duration / 100000);
   const binCount = Math.ceil(duration / binSeconds) + 1;
   const counts = new Float64Array(binCount), velocities = new Float64Array(binCount);
   const chords = new Float64Array(binCount), pitch = new Float64Array(binCount);
   const seen = new Set<string>();
-  for (const note of midi?.notes ?? []) {
+  for (const note of score?.notes ?? []) {
     if (!Number.isFinite(note.time) || note.time < 0 || note.time > duration) continue;
     const bin = Math.min(binCount - 1, Math.floor(note.time / binSeconds));
     counts[bin]++;
@@ -75,7 +75,7 @@ export function createFlightAutoPlan(midi: Pick<ParsedMidi, 'notes' | 'beats' | 
     return { energy: (prefixEnergy[hi] - prefixEnergy[lo]) / (hi - lo),
       pitch: count ? (prefixPitch[hi] - prefixPitch[lo]) / count : 60, count };
   };
-  const beats = (midi?.beats ?? []).filter(time => Number.isFinite(time) && time >= 0 && time <= duration).sort((a, b) => a - b);
+  const beats = (score?.beats ?? []).filter(time => Number.isFinite(time) && time >= 0 && time <= duration).sort((a, b) => a - b);
   let beatCursor = 0;
   const boundaries = [0];
   while (boundaries.length < MAX_SECTIONS) {
@@ -92,8 +92,8 @@ export function createFlightAutoPlan(midi: Pick<ParsedMidi, 'notes' | 'beats' | 
       const bin = Math.min(binCount - 1, Math.floor(beat / binSeconds));
       // A quiet cut can move the nominal timing by several seconds; a very
       // distant quiet beat cannot override the overall measured pacing.
-      const score = Math.abs(beat - target) / 10 + energy[bin] * 0.75;
-      if (score < best) { next = beat; best = score; }
+      const cost = Math.abs(beat - target) / 10 + energy[bin] * 0.75;
+      if (cost < best) { next = beat; best = cost; }
     }
     boundaries.push(next);
   }

@@ -21,9 +21,10 @@ export interface MftVisualTimeline {
 }
 
 // Give a newly opened recording a real, inspectable flight before the first
-// play. Choose a measured passage in the opening eight seconds. True silence
-// keeps the playhead at zero. The media transport never uses this preview time.
-export function openingFlightCue(timeline: MftVisualTimeline, alignment: Alignment): number {
+// play. Prefer the opening eight seconds. After a long silent lead-in, preview
+// the first real event. The media transport never uses this preview time.
+export function openingFlightCue(timeline: MftVisualTimeline, alignment: Alignment,
+  firstEvent?: { time: number; duration: number }): number {
   const end = Math.min(8, timeline.durationSeconds ?? 8);
   let cue = 0, strongest = 0;
   for (let i = 1; i <= 24; i++) {
@@ -34,7 +35,7 @@ export function openingFlightCue(timeline: MftVisualTimeline, alignment: Alignme
     const strength = energy * Math.min(1, time / 3);
     if (strength > strongest) { strongest = strength; cue = time; }
   }
-  return cue;
+  return firstEvent ? Math.max(cue, firstEvent.time + Math.min(0.25, firstEvent.duration)) : cue;
 }
 
 export const chromaKinds = ['c', 'cs', 'd', 'ds', 'e', 'f', 'fs', 'g', 'gs', 'a', 'as', 'b']

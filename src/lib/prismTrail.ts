@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { MidiControlSampler, SustainMap, type ParsedMidi } from './midi';
+import { DEFAULT_CHANNEL_CONTROLS, MidiControlSampler, SustainMap } from './midi';
+import type { FlightScore } from './flightScore';
 
 export type PrismShape = 'spectrum' | 'sphere' | 'crystal' | 'torus' | 'knot' | 'mesh' | 'glb' | 'mixed';
 export type PrismFinish = 'spectrum' | 'ornament' | 'glass';
@@ -87,15 +88,14 @@ export type PrismScoreData = {
   count: number; table: PrismPoseTable; fit: number;
 };
 
-export function buildPrismScore(midi: ParsedMidi, spread: number, perChannel: boolean,
+export function buildPrismScore(score: FlightScore, spread: number, perChannel: boolean,
   colorMode: 'full' | 'pitch' | 'chroma' | 'length', pathSpread = 1, shape: PrismShape = 'spectrum'): PrismScoreData | null {
-  // Parser output is normally sorted; explicit sorting also makes supplied
-  // MIDI and crowding lookup correct when tracks arrive out of time order.
-  const notes = [...midi.notes].filter(n => Number.isFinite(n.time) && n.time >= 0 && Number.isFinite(n.duration) && Number.isFinite(n.pitch))
+  // Crowding and the controller sampler both rely on chronological events.
+  const notes = [...score.notes].filter(n => Number.isFinite(n.time) && n.time >= 0 && Number.isFinite(n.duration) && Number.isFinite(n.pitch))
     .sort((a, b) => a.time - b.time);
   if (!notes.length) return null;
   const count = notes.length;
-  const table = buildPrismPath(Math.max(midi.duration || 0, notes[count - 1].time + notes[count - 1].duration) + 5);
+  const table = buildPrismPath(Math.max(score.duration || 0, notes[count - 1].time + notes[count - 1].duration) + 5);
   const channels = [...new Set(notes.map(n => n.channel))].sort((a, b) => a - b);
   const channelIndex = new Map(channels.map((channel, i) => [channel, i]));
   const paths = perChannel ? channels.map((_, i) => buildPrismPath(0, table, i, channels.length, pathSpread)) : [table];
@@ -104,24 +104,40 @@ export function buildPrismScore(midi: ParsedMidi, spread: number, perChannel: bo
   for (const n of notes) { minPitch = Math.min(minPitch, n.pitch); maxPitch = Math.max(maxPitch, n.pitch); }
   const span = Math.max(1, maxPitch - minPitch);
   const width = Math.min(44, 5.2 * THREE.MathUtils.clamp(spread, 0.5, 10)) * (perChannel ? 0.65 : 1);
-  const sampler = new MidiControlSampler(midi.controls ?? []);
-  const sustain = new SustainMap(midi.controls ?? []);
+  const sampler = new MidiControlSampler(score.controls ?? []);
+  const sustain = new SustainMap(score.controls ?? []);
   const matrices = new Float32Array(count * 16);
   const birth = new Float32Array(count), duration = new Float32Array(count), velocity = new Float32Array(count);
   const hue = new Float32Array(count), crowd = new Float32Array(count);
   const noteChannels = new Uint8Array(count), pitches = new Uint8Array(count);
   const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), quaternion = new THREE.Quaternion();
   const scale = new THREE.Vector3(), local = new THREE.Vector3();
+  const guidePosition = new THREE.Vector3(), guideOrientation = new THREE.Quaternion(), inverseGuide = new THREE.Quaternion();
+  const divergence = THREE.MathUtils.clamp(Number.isFinite(pathSpread) ? pathSpread : 1, 0, 2);
+  const laneSpread = perChannel ? 0.65 + 0.35 * divergence : 1;
   for (let i = 0; i < count; i++) {
     const note = notes[i], group = channelIndex.get(note.channel) ?? 0;
-    const controls = sampler.at(note.time)[note.channel];
+    const controls = note.source === 'mft' ? DEFAULT_CHANNEL_CONTROLS : sampler.at(note.time)[note.channel];
     const pitch = (note.pitch - minPitch) / span;
     const v = Math.min(1, Math.max(0, note.velocity / 96)) * Math.min(1.25, controls.dynamics);
-    const held = Math.max(0.05, sustain.holdUntil(note.channel, note.time + note.duration, 1.2) - note.time);
+    const end = note.time + note.duration;
+    const held = Math.max(0.05, (note.source === 'mft' ? end : sustain.holdUntil(note.channel, end, 1.2)) - note.time);
     samplePrismPose(paths[perChannel ? group : 0], note.time, position, quaternion);
     local.set((pitch - 0.5) * width + controls.bend * 3 + controls.pan * 1.2,
       ((note.pitch % 12) / 11 - 0.5) * 5.5 + (perChannel ? 0 : (group - (channels.length - 1) / 2) * Math.min(7, 30 / channels.length)), 0)
       .applyQuaternion(quaternion).add(position);
+    if (note.source === 'mft') {
+      // The measured lanes describe one recording. Keep narrow or mono sound
+      // together around the guide, even as its lanes steer around a bend.
+      // Its stereo balance still shifts the sound across that formation.
+      samplePrismPose(table, note.time, guidePosition, guideOrientation);
+      const stereoWidth = THREE.MathUtils.clamp(note.stereoWidth ?? 0.3, 0, 1);
+      const envelope = (0.24 + stereoWidth * 0.34) * laneSpread;
+      local.sub(guidePosition).applyQuaternion(inverseGuide.copy(guideOrientation).invert());
+      local.x = local.x * envelope + (note.pan ?? 0) * 1.2;
+      local.y *= envelope;
+      local.applyQuaternion(guideOrientation).add(guidePosition);
+    }
     const w = shape === 'spectrum' ? 2 + 1.8 * v : 1.1 + 1.3 * v;
     scale.set(w, w * (shape === 'spectrum' ? 0.7 : 1), Math.max(w * 0.65, held * PRISM_SPEED));
     matrix.compose(local, quaternion, scale).toArray(matrices, i * 16);

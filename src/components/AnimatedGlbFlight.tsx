@@ -91,7 +91,7 @@ export default function AnimatedGlbFlight({ data, getMusicTime, channelMap, mate
   useEffect(() => {
     onStatus?.(loaded.pending ? 'Loading animated flight models…' : loaded.failed.length
       ? `Model unavailable: ${loaded.failed.join(', ')}. Faceted markers show those channels; other models continue.`
-      : `Animated GLB history: up to ${limit} recent models, shared fairly across MIDI channels.`);
+      : `Up to ${limit} recent animated models share the flight across active channels.`);
     return () => { onStatus?.(''); };
   }, [loaded.pending, loaded.failed, limit, onStatus]);
 

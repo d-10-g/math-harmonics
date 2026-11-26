@@ -1,7 +1,7 @@
 import type { WebGPUMaterialProfile } from '../constants';
 import type { FlightAutoPlan } from './flightAutoDirector';
 import { FLIGHT_SCENES } from './flightScenes';
-import type { ParsedMidi, MidiNote } from './midi';
+import type { FlightScore, FlightEvent } from './flightScore';
 import { PRISM_GLB_ASSETS, type PrismChannelMap, type PrismStaticShape } from './prismChannels';
 
 type Physical = Exclude<WebGPUMaterialProfile, 'auto'>;
@@ -32,7 +32,7 @@ const finite = (value: number, fallback = 0) => Number.isFinite(value) ? value :
 const mod = (value: number, length: number) => ((value % length) + length) % length;
 const validChannel = (channel: number) => Number.isInteger(channel) && channel >= 0 && channel <= 15;
 const empty = (): ChannelPhrase => ({ count: 0, pitch: 0, velocity: 0, duration: 0 });
-function add(stats: ChannelPhrase, note: MidiNote) {
+function add(stats: ChannelPhrase, note: FlightEvent) {
   stats.count++;
   stats.pitch += Math.round(Math.min(127, Math.max(0, finite(note.pitch, 60))));
   stats.velocity += Math.round(Math.min(127, Math.max(1, finite(note.velocity, 64))));
@@ -44,9 +44,9 @@ function add(stats: ChannelPhrase, note: MidiNote) {
  * rotates on the phrase grid, so every channel explores rigged animals, OBJ
  * sculptures and built-in forms. Pitch, articulation, dynamics and instrument
  * influence the particular mesh/gesture. No actor or manual map is mutated. */
-export function createFlightAutoCastPlan(midi: Pick<ParsedMidi, 'notes' | 'programs'> | null,
+export function createFlightAutoCastPlan(score: Pick<FlightScore, 'notes' | 'programs'> | null,
   direction: FlightAutoPlan): FlightAutoCastPlan {
-  const notes = (midi?.notes ?? []).filter(note => validChannel(note.channel) && Number.isFinite(note.time) && note.time >= 0)
+  const notes = (score?.notes ?? []).filter(note => validChannel(note.channel) && Number.isFinite(note.time) && note.time >= 0)
     .slice().sort((a, b) => a.time - b.time || a.channel - b.channel || a.pitch - b.pitch || a.velocity - b.velocity || a.duration - b.duration);
   const channels = [...new Set(notes.map(note => note.channel))].sort((a, b) => a - b);
   const whole = new Map(channels.map(channel => [channel, empty()]));
@@ -80,7 +80,7 @@ export function createFlightAutoCastPlan(midi: Pick<ParsedMidi, 'notes' | 'progr
       const count = Math.max(1, stats.count), pitch = Math.round(stats.pitch / count);
       const velocity = stats.velocity / count;
       const articulation = Math.round(stats.duration / count / 120);
-      const program = Math.round(finite(midi?.programs[channel] ?? 0));
+      const program = Math.round(finite(score?.programs[channel] ?? 0));
       const seed = channel * 11 + index * 7 + Math.round(pitch / 5) + articulation + program * 3;
       const material = palette[(channel + shift) % palette.length];
       const kind = (channel + index) % 3;

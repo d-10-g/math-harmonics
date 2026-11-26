@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { WebGPUMaterialProfile } from '../constants';
-import type { ParsedMidi } from '../lib/midi';
+import type { FlightScore } from '../lib/flightScore';
 import { clockStore } from '../lib/clock';
 import { makePrismUniforms, createPrismMaterial, createPrismGeometry, updatePrismEffectsUniforms } from '../lib/prismRender';
 import { isValidMeshName, loadMeshGeometry } from '../lib/meshLibrary';
@@ -25,12 +25,12 @@ import { buildPrismScore, prismInstanceBudget, prismVisibleRange, samplePrismPos
 
 const showcaseEffects = new Map(FLIGHT_SHOWCASES.map(scene => [scene.id, scene.effects]));
 
-export default function PrismStage({ midi, getMusicTime, noteSpread, colorMode = 'full', sliceWidth = 0.14,
+export default function PrismStage({ score, getMusicTime, noteSpread, colorMode = 'full', sliceWidth = 0.14,
   perChannel = false, shape: manualShape = 'spectrum', finish = 'spectrum', pathSpread = 1, trailLength = 0,
   materialProfile = 'auto', meshId = 'Star', showWireframe = false, channelMap, onStatus, effects: manualEffects = DEFAULT_FLIGHT_EFFECTS,
   cameraFollow = false, cameraStyle: manualCameraStyle = 'balanced', cameraEnergy = 1, manualUntilRef, autoDirector = false,
   autoCast = false, castStyle = 'ripple' }: {
-  midi: ParsedMidi | null; getMusicTime?: () => { time: number; duration: number }; noteSpread: number;
+  score: FlightScore | null; getMusicTime?: () => { time: number; duration: number }; noteSpread: number;
   colorMode?: PrismColorMode; sliceWidth?: number; perChannel?: boolean; shape?: PrismShape; finish?: PrismFinish;
   pathSpread?: number; trailLength?: number; materialProfile?: WebGPUMaterialProfile; meshId?: string; showWireframe?: boolean; channelMap?: PrismChannelMap; onStatus?: (status: string) => void; effects?: FlightEffectsSettings;
   cameraFollow?: boolean; manualUntilRef?: RefObject<number>;
@@ -38,7 +38,7 @@ export default function PrismStage({ midi, getMusicTime, noteSpread, colorMode =
   autoDirector?: boolean;
   autoCast?: boolean; castStyle?: FlightCastStyle;
 }) {
-  const auto = useFlightAutoDirector(midi, getMusicTime, autoDirector);
+  const auto = useFlightAutoDirector(score, getMusicTime, autoDirector);
   const shape = auto && autoCast ? 'mixed' : manualShape;
   const effects = useMemo(() => auto
     ? blendFlightAutoEffects(showcaseEffects.get(auto.previous.scene)!, showcaseEffects.get(auto.section.scene)!, auto.blend)
@@ -56,8 +56,8 @@ export default function PrismStage({ midi, getMusicTime, noteSpread, colorMode =
   const uniforms = useMemo(makePrismUniforms, []);
   const material = useMemo(() => createPrismMaterial(finish, materialProfile, showWireframe, uniforms), [finish, materialProfile, showWireframe, uniforms]);
   useEffect(() => () => material.dispose(), [material]);
-  const data = useMemo(() => midi ? buildPrismScore(midi, noteSpread, perChannel, colorMode, pathSpread, shape) : null,
-    [midi, noteSpread, perChannel, colorMode, pathSpread, shape]);
+  const data = useMemo(() => score ? buildPrismScore(score, noteSpread, perChannel, colorMode, pathSpread, shape) : null,
+    [score, noteSpread, perChannel, colorMode, pathSpread, shape]);
   const geometry = useMemo(() => createPrismGeometry(shape, sourceGeometry?.id === meshId ? sourceGeometry.geometry : null), [shape, sourceGeometry, meshId]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const mesh = useMemo(() => {
@@ -130,7 +130,7 @@ export default function PrismStage({ midi, getMusicTime, noteSpread, colorMode =
       {(effects.auroras > 0 || effects.constellations > 0 || effects.gyroscopes > 0) && <FlightSculptures data={data} getMusicTime={getMusicTime} settings={effects} />}
       {(effects.lightning > 0 || effects.petals > 0 || effects.bubbles > 0) && <FlightSpectacle data={data} getMusicTime={getMusicTime} settings={effects} />}
       {(effects.ribbons > 0 || effects.crystals > 0 || effects.vortexes > 0) && <FlightPhenomena data={data} getMusicTime={getMusicTime} settings={effects} />}
-      {auto && autoCast && midi ? <AutoCastFlight midi={midi} data={data} plan={auto.plan} index={auto.index}
+      {auto && autoCast && score ? <AutoCastFlight score={score} data={data} plan={auto.plan} index={auto.index}
         getMusicTime={getMusicTime} materialProfile={materialProfile} finish={finish} showWireframe={showWireframe}
         trailLength={trailLength} effects={effects} onStatus={onStatus} colorMode={colorMode} sliceWidth={sliceWidth} transitionStyle={castStyle} />
         : shape === 'mixed' ? <MixedFlight data={data} getMusicTime={getMusicTime} channelMap={channelMap ?? {}} materialProfile={materialProfile} finish={finish} showWireframe={showWireframe} trailLength={trailLength} effects={effects} onStatus={onStatus} colorMode={colorMode} sliceWidth={sliceWidth} /> : shape === 'glb' ? <AnimatedGlbFlight data={data} getMusicTime={getMusicTime} channelMap={channelMap ?? {}} materialProfile={materialProfile} finish={finish} showWireframe={showWireframe} trailLength={trailLength} effects={effects} onStatus={onStatus} /> : mesh && <primitive object={mesh.instances} dispose={null} />}

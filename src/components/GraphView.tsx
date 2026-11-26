@@ -32,7 +32,7 @@ import { requestAlphabetLetter, type AlphabetSettings } from '../lib/alphabetSph
 import type { PrismColorMode } from '../lib/urlState';
 import type { PrismShape, PrismFinish } from '../lib/prismTrail';
 import type { PrismChannelMap } from '../lib/prismChannels';
-import type { ParsedMidi } from '../lib/midi';
+import type { FlightScore } from '../lib/flightScore';
 import { lightingRigSettings } from '../lib/lighting';
 import { COMBOS } from '../lib/combos';
 import { createPhysicalMaterial } from '../lib/materials';
@@ -968,8 +968,9 @@ interface GraphViewProps {
   onToggleMusic?: () => void;
   onSeekMusic?: (deltaSeconds: number) => void;
   getMusicTime?: () => { time: number; duration: number };
-  // Parsed score for the prism canvas (all notes are painted ahead of time).
-  midi?: ParsedMidi | null;
+  flightScore?: FlightScore | null;
+  // A paused recording can preview a flight cue while its transport stays at 0.
+  getFlightMusicTime?: () => { time: number; duration: number };
   onCycleLibrary?: (offset: number) => void;
   libraryName?: string | null;
   noteFxAmount?: number;
@@ -2736,7 +2737,8 @@ export default function GraphView({
   onToggleMusic,
   onSeekMusic,
   getMusicTime,
-  midi = null,
+  flightScore = null,
+  getFlightMusicTime = getMusicTime,
   onCycleLibrary,
   libraryName,
   noteFxAmount,
@@ -2777,6 +2779,8 @@ export default function GraphView({
   prismAutoCast = false,
   prismCastStyle = 'ripple',
 }: GraphViewProps) {
+  const flight = mftView === 'flight' || (!mftView && noteSource === 'prism' && show3D);
+  const stage3D = show3D || flight;
   const formulaGeometryMode = useMemo(() => resolveFormulaGeometryMode(formula), [formula]);
   const [prismStatus, setPrismStatus] = useState('');
   const [xrVisualTransform, setXrVisualTransform] = useState<XRVisualTransform>(() => {
@@ -2849,21 +2853,18 @@ export default function GraphView({
           <XRBeatHaptics enabled={xrHaptics ?? false} />
           <XRMusicButtons midiActive={midiActive} onToggleMusic={onToggleMusic} onCycleLibrary={onCycleLibrary} />
           <XRAlphaController />
-          {alphabet ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}><AlphabetSphere settings={alphabet} onTourInterrupted={() => setAlphabetTour?.(false)} /></SpatialWrapper> : mftView ? (
+          {alphabet ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}><AlphabetSphere settings={alphabet} onTourInterrupted={() => setAlphabetTour?.(false)} /></SpatialWrapper> : mftView && !flight ? (
             <>
             <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment} showStarfield={showStarfield} xrBackdropOnly />
-            {mftView === 'flight' && <RigEnvironment preset={webgpuLightingPreset} intensity={webgpuLighting} />}
-            {mftView === 'flight' && <PostEffects enabled={postFX} bloom={bloomIntensity} />}
             <SpatialWrapper key="mft" mftView={mftView} xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>
-              {mftView === 'flight' && <LightingRig preset={webgpuLightingPreset} intensity={webgpuLighting} />}
               {mftScene}
             </SpatialWrapper>
             </>
-          ) : modelScene ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>{modelScene}</SpatialWrapper> : <>
-          <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment && show3D} showStarfield={showStarfield && show3D} />
+          ) : modelScene && !flight ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>{modelScene}</SpatialWrapper> : <>
+          <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment && stage3D} showStarfield={showStarfield && stage3D} />
           <RigEnvironment preset={webgpuLightingPreset} intensity={webgpuLighting} />
-          {showMirrors && show3D && <MirrorDome radius={80} xrRadius={8} captureOffset={6} xrCaptureOffset={0.35} anchorRef={mirrorAnchorRef} />}
-          {noteSource !== 'prism' && <GroundShadows show3D={show3D} />}
+          {showMirrors && stage3D && <MirrorDome radius={80} xrRadius={8} captureOffset={6} xrCaptureOffset={0.35} anchorRef={mirrorAnchorRef} />}
+          {!flight && noteSource !== 'prism' && <GroundShadows show3D={show3D} />}
           <PostEffects enabled={postFX} bloom={bloomIntensity} />
           <SpatialWrapper xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef} flightManualUntilRef={flightManualUntilRef}>
             <LightingRig preset={webgpuLightingPreset} intensity={webgpuLighting} />
@@ -2893,8 +2894,20 @@ export default function GraphView({
             )}
 
             <group ref={mirrorAnchorRef} />
-            {noteSource === 'prism' && show3D ? (
-              <PrismStage midi={midi} getMusicTime={getMusicTime} noteSpread={noteSpread ?? 5} colorMode={prismColor} sliceWidth={prismSlice} perChannel={prismPerChannel} shape={prismShape} finish={prismFinish} pathSpread={prismPathSpread} trailLength={prismTrailLength} meshId={prismMesh} channelMap={prismChannels} effects={prismEffects} onStatus={setPrismStatus} materialProfile={webgpuMaterial} showWireframe={showWireframe} cameraFollow={prismCameraFollow} cameraStyle={prismCameraStyle} cameraEnergy={prismCameraEnergy} autoDirector={prismAutoDirector} autoCast={prismAutoCast} castStyle={prismCastStyle} manualUntilRef={flightManualUntilRef} />
+            {flight ? (
+              <>
+                <PrismStage
+                  score={flightScore} getMusicTime={getFlightMusicTime} noteSpread={noteSpread ?? 5}
+                  shape={prismShape} finish={prismFinish} colorMode={prismColor} sliceWidth={prismSlice}
+                  perChannel={prismPerChannel} channelMap={prismChannels} meshId={prismMesh}
+                  pathSpread={prismPathSpread} trailLength={prismTrailLength} effects={prismEffects}
+                  showWireframe={showWireframe} materialProfile={webgpuMaterial} onStatus={setPrismStatus}
+                  autoDirector={prismAutoDirector} autoCast={prismAutoCast} castStyle={prismCastStyle}
+                  cameraFollow={prismCameraFollow} cameraStyle={prismCameraStyle}
+                  cameraEnergy={prismCameraEnergy} manualUntilRef={flightManualUntilRef}
+                />
+                {mftView === 'flight' && mftScene}
+              </>
             ) : noteMeshes && show3D ? (
               <VisualCopies settings={noteLayout}><NoteConstellation
                 noteLayout={noteLayout}
@@ -2987,7 +3000,7 @@ export default function GraphView({
         </XR>
       </Canvas>
       
-      {!mftView && noteSource === 'prism' && (prismShape === 'glb' || prismShape === 'mixed') && prismStatus && <div data-spatial-menu="Flight status" className="pointer-events-none absolute bottom-3 left-3 right-3 text-[10px] text-cyan-100/75"><span data-spatial-status role="status" className="rounded-md border border-cyan-300/15 bg-black/65 px-2 py-1.5 backdrop-blur">{prismStatus}</span></div>}
+      {flight && (prismShape === 'glb' || prismShape === 'mixed' || (prismAutoDirector && prismAutoCast)) && prismStatus && <div data-spatial-menu="Flight status" className="pointer-events-none absolute bottom-3 left-3 right-3 text-[10px] text-cyan-100/75"><span data-spatial-status role="status" className="rounded-md border border-cyan-300/15 bg-black/65 px-2 py-1.5 backdrop-blur">{prismStatus}</span></div>}
 
       {!show3D && !alphabet && !mftView && (
         <div
@@ -3029,7 +3042,7 @@ export default function GraphView({
 
           {/* 3D Indicator */}
           <div className="absolute top-4 right-4 bg-black/40 border border-white/10 backdrop-blur p-3 rounded-lg text-[9px] font-mono text-white/50 space-y-1">
-            <div className="flex justify-between gap-4"><span>RENDER_MODE:</span> <span className="text-indigo-400">{noteSource === 'prism' && show3D ? 'PRISM FLIGHT' : show3D ? (formula.parametric ? 'SURFACE(P,Q)' : geometryMode.toUpperCase()) : 'LINEAR'}</span></div>
+            <div className="flex justify-between gap-4"><span>RENDER_MODE:</span> <span className="text-indigo-400">{flight ? 'PRISM FLIGHT' : show3D ? (formula.parametric ? 'SURFACE(P,Q)' : geometryMode.toUpperCase()) : 'LINEAR'}</span></div>
             <div className="flex justify-between gap-4"><span>COORDS:</span> <span className="text-indigo-400">CARTESIAN_3D</span></div>
             <div className="flex justify-between gap-4"><span>SAMPLING:</span> <span className="text-indigo-400">HIGH_RES</span></div>
           </div>

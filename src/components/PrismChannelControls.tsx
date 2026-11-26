@@ -7,10 +7,11 @@ import {
 } from '../lib/prismChannels';
 import type { PrismFinish } from '../lib/prismTrail';
 
-export default function PrismChannelControls({ value, onChange, channels, materialProfile = 'auto', finish, mixed = false }: {
+export default function PrismChannelControls({ value, onChange, channels, channelLabels, materialProfile = 'auto', finish, mixed = false }: {
   value: PrismChannelMap;
   onChange: (value: PrismChannelMap) => void;
   channels: number[];
+  channelLabels?: Readonly<Record<number, string>>;
   materialProfile?: WebGPUMaterialProfile;
   finish: PrismFinish;
   mixed?: boolean;
@@ -28,8 +29,8 @@ export default function PrismChannelControls({ value, onChange, channels, materi
       <button type="button" onClick={() => onChange({})} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/60 hover:text-white">{mixed ? 'Restore mixed defaults' : 'Reset flight channels'}</button>
     </div>
     <p className="text-[10px] leading-relaxed text-white/45">{mixed
-      ? 'Mix animated GLBs, OBJ sculptures, and built-in shapes in one flight. Each MIDI channel has its own visual and finish. Original preserves authored model materials; Luminous spectrum paints static shapes with the prism shader.'
-      : 'Each MIDI channel paints its own animated model. Choose a rig, movement, and finish; Original keeps the model’s authored materials. Auto uses the Output material or a different finish per channel.'}</p>
+      ? 'Choose a model or shape for each channel. Original keeps the model materials. Luminous spectrum paints static shapes with the prism shader.'
+      : 'Choose a model, movement and finish for each channel. Original keeps the model materials. Auto uses the Output material or a finish assigned by channel.'}</p>
     <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
       {activeChannels.map(channel => {
         const resolved = mixed ? resolveMixedPrismChannel(value, channel, materialProfile, finish)
@@ -38,6 +39,7 @@ export default function PrismChannelControls({ value, onChange, channels, materi
         const pool = resolved.kind === 'obj' ? PRISM_OBJ_ASSETS : PRISM_GLB_ASSETS;
         const materialValue = resolved.kind === 'shape' && choice.material === 'original' ? 'auto' : choice.material ?? 'auto';
         return <div key={channel} className="space-y-2 border-t border-white/10 pt-2">
+          {channelLabels?.[channel] && <div data-spatial-status className="text-xs font-semibold text-cyan-200">{channelLabels[channel]} · Ch {channel + 1}</div>}
           {mixed && <label className="block text-[10px] text-white/70">Channel {channel + 1} visual type
             <select aria-label={`Flight channel ${channel + 1} source`} className={selectClass} value={choice.kind ?? 'auto'}
               onChange={event => update(channel, { kind: event.target.value === 'auto' ? undefined : event.target.value as PrismChannelKind, asset: undefined, shape: undefined, movement: undefined })}>

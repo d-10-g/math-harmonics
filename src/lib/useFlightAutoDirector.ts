@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { ParsedMidi } from './midi';
+import type { FlightScore } from './flightScore';
 import { createFlightAutoPlan, sampleFlightAutoPlan, type FlightAutoPlan } from './flightAutoDirector';
 
 type MusicTime = (() => { time: number; duration: number }) | undefined;
@@ -10,9 +10,9 @@ const readTime = (getMusicTime: MusicTime) => {
 
 /** Only the flight subtree ticks. The application and its score geometry stay
  * stable while inexpensive shader uniforms dissolve between phrases. */
-export function useFlightAutoDirector(midi: ParsedMidi | null, getMusicTime: MusicTime,
+export function useFlightAutoDirector(score: FlightScore | null, getMusicTime: MusicTime,
   enabled: boolean, interval = 100) {
-  const plan = useMemo(() => enabled && midi ? createFlightAutoPlan(midi) : null, [midi, enabled]);
+  const plan = useMemo(() => enabled && score ? createFlightAutoPlan(score) : null, [score, enabled]);
   const [clock, setClock] = useState<{ plan: FlightAutoPlan | null; time: number }>(() => ({ plan, time: readTime(getMusicTime) }));
   useEffect(() => {
     if (!plan) return;

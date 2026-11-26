@@ -7,7 +7,9 @@ import { TimelineControls, type Driver, type FolderScore, type StageRecording } 
 import { openingFlightCue, type Alignment } from './mft/visualSignals';
 import type { MftView } from './mft/views';
 import MftScoreStrip from './mft/MftScoreStrip';
-import MftFlight from './mft/MftFlight';
+import { useMftFlightScore } from './mft/useMftFlightScore';
+import { combineFlightScores } from './mft/flightData';
+import type { FlightScore } from './lib/flightScore';
 import MftLandscape from './mft/MftLandscape';
 import MftStage from './mft/MftStage';
 
@@ -25,10 +27,9 @@ import Controls from './components/Controls';
 import PrismFlightControls, { type PrismFlightSettings, type PrismLook } from './components/PrismFlightControls';
 import ErrorBoundary from './components/ErrorBoundary';
 import { normalizeFlightEffects, type FlightShowcase } from './lib/flightEffects';
-import { FLIGHT_SCENES, flightScene } from './lib/flightScenes';
 import { normalizeFlightCameraStyle, normalizeFlightCameraEnergy } from './lib/flightCameraStyles';
 import { normalizeFlightCastStyle } from './lib/flightAutoCastSettings';
-import { flightLandingState } from './lib/flightLanding';
+import { flightLandingState, flightShowcaseState } from './lib/flightLanding';
 import { MIDI_LIBRARY, DEFAULT_LANDING_SCORE_ID } from './lib/musicLibrary';
 
 // The WebGPU path (three/webgpu + TSL) is a large chunk; load it only when
@@ -503,11 +504,11 @@ export default function App() {
     });
   };
   const applyFlightShowcase = (id: FlightShowcase) => {
-    const scene = flightScene(id);
+    const scene = flightShowcaseState(id);
     setPageMode('audio');
     try { localStorage.setItem(MODE_KEY, 'audio'); } catch { /* Non-fatal. */ }
     setAudioSync(true);
-    if (!timelineActive || !visualScore) {
+    if (!timelineActive) {
       setAudioSource('midi');
       if (!midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
     }
@@ -518,29 +519,29 @@ export default function App() {
     setShowWireframe(false);
     setNoteMeshes(true);
     setPrismPerChannel(true);
-    setPrismColor(scene.color);
-    setPrismSlice(0.14);
+    setPrismColor(scene.prismColor);
+    setPrismSlice(scene.prismSlice);
     setAutoStyle(false);
     setAutoCycleWebgpuMaterial(false);
     setAutoCycleWebgpuLighting(false);
     setAutoCycleWebgpuGeometry(false);
-    setWebgpuMaterial('auto');
-    setWebgpuLightingPreset(scene.lighting);
+    setWebgpuMaterial(scene.webgpuMaterial);
+    setWebgpuLightingPreset(scene.webgpuLightingPreset);
     setWebgpuLighting(1.15);
     setPostFX(true);
-    setBloomIntensity(scene.bloom);
-    setPrismFlight({ prismShape: 'mixed', prismFinish: scene.finish, prismPathSpread: scene.spread,
-      prismTrailLength: scene.memory, prismMesh: 'Star', prismChannels: scene.channels, prismEffects: scene.effects,
-      prismCameraFollow: prismFlight.prismCameraFollow, prismCameraStyle: prismFlight.prismCameraStyle,
-      prismCameraEnergy: prismFlight.prismCameraEnergy, prismAutoDirector: false,
-      prismAutoCast: false, prismCastStyle: prismFlight.prismCastStyle });
+    setBloomIntensity(scene.bloomIntensity);
+    setPrismFlight(current => ({ ...current,
+      prismShape: scene.prismShape, prismFinish: scene.prismFinish, prismPathSpread: scene.prismPathSpread,
+      prismTrailLength: scene.prismTrailLength, prismMesh: scene.prismMesh, prismChannels: scene.prismChannels,
+      prismEffects: scene.prismEffects, prismAutoDirector: false, prismAutoCast: false,
+    }));
   };
   const changePrismFlight = (patch: Partial<PrismFlightSettings>) => {
     if (patch.prismAutoDirector === true) {
       setPageMode('audio');
       try { localStorage.setItem(MODE_KEY, 'audio'); } catch { /* Non-fatal. */ }
       setAudioSync(true);
-      if (!timelineActive || !visualScore) {
+      if (!timelineActive) {
         setAudioSource('midi');
         if (!midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
       }
@@ -629,21 +630,46 @@ export default function App() {
   const [timelinePlayError, setTimelinePlayError] = useState('');
   const [timelineRecording, setTimelineRecording] = useState<StageRecording | null>(null);
   const [mftView, setMftView] = useState<MftView>(initialShared.mftView ?? 'flight');
-  const [mftShowcase, setMftShowcase] = useState<FlightShowcase>(initialShared.mftShowcase ?? 'prism-bloom');
   const [timelineStatus, setTimelineStatus] = useState('');
-  const AcousticStage = { fan: MftStage, landscape: MftLandscape, flight: MftFlight }[mftView];
+  const AcousticStage = mftView === 'landscape' ? MftLandscape : MftStage;
   const [alignment, setAlignment] = useState<Alignment>('causal');
   const getTimelineTime = useCallback(() => timelineMediaRef.current?.currentTime ?? 0, []);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineAtStart, setTimelineAtStart] = useState(true);
   const flightActive = acousticScene && mftView === 'flight';
-  const openingCue = useMemo(() => flightActive && timelineRecording
-    ? openingFlightCue(timelineRecording.timeline, alignment) : 0, [flightActive, timelineRecording, alignment]);
+  const sceneNoteSource = flightActive ? 'prism' : useScoreScene ? noteSource : 'formula';
+  const changeFolderDriver = (next: Driver) => {
+    // Moving from measured flight to the companion score changes the events on this stage.
+    if (flightActive && next === 'midi') {
+      setNoteSource('prism');
+      setShow3D(true);
+    }
+    setFolderDriver(next);
+  };
+  const measuredFlight = useMftFlightScore(flightActive ? timelineRecording?.timeline : undefined, alignment);
+  const flightScore = useMemo<FlightScore | null>(() => {
+    if (!flightActive) return visualScore;
+    if (!measuredFlight?.score) return null;
+    return folderDriver === 'both' && folderScore
+      ? combineFlightScores(measuredFlight.score, folderScore)
+      : measuredFlight.score;
+  }, [flightActive, measuredFlight, folderDriver, folderScore, visualScore]);
+  const flightChannels = useMemo(() => flightActive
+    ? [...new Set(flightScore?.notes.map(event => event.channel))].sort((a, b) => a - b)
+    : modelChannels, [flightActive, flightScore, modelChannels]);
+  const openingCue = useMemo(() => flightActive && timelineRecording && flightScore?.notes.length
+    ? openingFlightCue(timelineRecording.timeline, alignment, flightScore.notes[0])
+    : 0, [flightActive, timelineRecording, alignment, flightScore]);
   const getFlightTime = useCallback(() => {
     const time = getTimelineTime();
     return time === 0 && !timelinePlaying ? openingCue : time;
   }, [getTimelineTime, timelinePlaying, openingCue]);
-  const getStageTime = flightActive ? getFlightTime : getTimelineTime;
+  const getMeasuredFlightTime = useCallback(() => ({
+    time: getFlightTime(), duration: timelineRecording?.timeline.durationSeconds ?? 0,
+  }), [getFlightTime, timelineRecording]);
+  const scoreStrip = acousticScene && folderDriver === 'both' && folderScore
+    ? <MftScoreStrip midi={folderScore} getTime={flightActive ? getFlightTime : getTimelineTime} inFlight={flightActive} />
+    : null;
   useEffect(() => setTimelinePlayError(''), [timelineRecording, timelineActive]);
   useEffect(() => {
     if (timelineActive) midiAudioRef.current?.pause();
@@ -1602,7 +1628,7 @@ export default function App() {
       autoPilotShuffle,
       postFX,
       bloomIntensity,
-      audioSource, mftView, mftShowcase,
+      audioSource, mftView,
       noteMeshes,
       noteFxAmount,
       noteFxMode,
@@ -1618,7 +1644,7 @@ export default function App() {
       ...prismFlight,
       alphabet
     });
-  }, [selectedFormula.id, selectedShader.id, rendererMode, show3D, showWireframe, showArtifacts, showMirrors, speed, webgpuGeometry, webgpuMaterial, webgpuLightingPreset, webgpuLighting, autoStyle, showEnvironment, showStarfield, lineWidth, cycleFavoritesOnly, autoPilotShuffle, postFX, bloomIntensity, audioSource, mftView, mftShowcase, noteMeshes, noteFxAmount, noteFxMode, noteSpread, noteLayout, noteSource, meshUseMtl, meshAssign, noteDisplay, prismColor, prismSlice, prismPerChannel, prismFlight, alphabet]);
+  }, [selectedFormula.id, selectedShader.id, rendererMode, show3D, showWireframe, showArtifacts, showMirrors, speed, webgpuGeometry, webgpuMaterial, webgpuLightingPreset, webgpuLighting, autoStyle, showEnvironment, showStarfield, lineWidth, cycleFavoritesOnly, autoPilotShuffle, postFX, bloomIntensity, audioSource, mftView, noteMeshes, noteFxAmount, noteFxMode, noteSpread, noteLayout, noteSource, meshUseMtl, meshAssign, noteDisplay, prismColor, prismSlice, prismPerChannel, prismFlight, alphabet]);
 
   // Keyboard transport: Space play/pause, arrows cycle presets, F fullscreen.
   useEffect(() => {
@@ -1669,6 +1695,16 @@ export default function App() {
     // Handlers only use functional state updates and document APIs.
   }, []);
 
+  const sceneLabel = (() => {
+    if (pageMode === 'letters') return 'ALPHABET SPHERE';
+    if (acousticScene && !flightActive) return mftView === 'fan' ? 'CHROMA FAN' : 'PITCH LANDSCAPE';
+    if (sceneNoteSource === 'prism') return prismFlight.prismAutoDirector && prismFlight.prismAutoCast
+      ? 'PRISM / AUTO CAST' : `PRISM / ${prismFlight.prismShape.toUpperCase()}`;
+    if (sceneNoteSource !== 'formula') return sceneNoteSource.toUpperCase();
+    if (!show3D) return 'ORTHO_2D';
+    const geometry = webgpuGeometry !== 'auto' ? webgpuGeometry : selectedFormula.geometryMode;
+    return selectedFormula.parametric ? 'SURFACE(P,Q)' : geometry?.toUpperCase() || 'VARIED_3D';
+  })();
   const activeRenderer = !acousticScene && rendererMode === 'webgpu' && noteSource === 'formula' && pageMode !== 'letters' ? 'webgpu' : 'webgl';
   const saveSnapshot = () => {
     if (activeRenderer === 'webgpu') {
@@ -1937,14 +1973,15 @@ export default function App() {
             ) : (
               <GraphView
                 noteLayout={noteLayout}
-                midi={visualScore}
+                flightScore={flightScore}
+                getFlightMusicTime={flightActive ? getMeasuredFlightTime : getMusicTime}
                 alphabet={pageMode === 'letters' ? alphabet : undefined}
                 setAlphabetTour={(on) => setAlphabet({ tour: on })}
                 mftView={acousticScene ? mftView : undefined}
-                mftScene={acousticScene && timelineRecording && (
+                mftScene={flightActive ? scoreStrip : acousticScene && timelineRecording && (
                   <AcousticStage timeline={timelineRecording.timeline} alignment={alignment} playing={timelinePlaying}
-                    getTime={getStageTime} showBackdrop={showEnvironment} combined={folderDriver === 'both'} showcase={mftShowcase}>
-                    {folderDriver === 'both' && folderScore && <MftScoreStrip midi={folderScore} getTime={getStageTime} />}
+                    getTime={getTimelineTime} showBackdrop={showEnvironment} combined={folderDriver === 'both'}>
+                    {scoreStrip}
                   </AcousticStage>
                 )}
                 modelScene={useScoreScene && (noteSource === 'mesh' || noteSource === 'glb') ? <ModelScene midi={visualScore} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
@@ -1969,7 +2006,7 @@ export default function App() {
                 setNoteMeshesEnabled={setNoteMeshes}
                 xrHaptics={xrHaptics}
                 setXrHaptics={setXrHaptics}
-                noteSource={useScoreScene ? noteSource : 'formula'}
+                noteSource={sceneNoteSource}
                 setNoteSource={setNoteSource}
                 meshUseMtl={meshUseMtl}
                 setMeshUseMtl={setMeshUseMtl}
@@ -1997,7 +2034,7 @@ export default function App() {
                 prismAutoCast={prismFlight.prismAutoCast}
                 prismCastStyle={prismFlight.prismCastStyle}
                 webgpuLighting={webgpuLighting}
-                webgpuLightingPreset={flightActive ? FLIGHT_SCENES[mftShowcase].lighting : webgpuLightingPreset}
+                webgpuLightingPreset={webgpuLightingPreset}
                 webgpuMaterial={webgpuMaterial}
                 webgpuGeometry={webgpuGeometry}
                 showEnvironment={showEnvironment}
@@ -2046,8 +2083,15 @@ export default function App() {
                 {timelineStatus || 'Select an audio file in the music folder.'}
               </div>
             )}
-            {flightActive && timelineAtStart && !timelinePlaying && openingCue > 0 && (
-              <div data-spatial-menu="Flight preview" className="absolute bottom-3 left-3 flex items-center gap-3 rounded-md border border-white/15 bg-slate-950/85 px-3 py-2 text-xs text-slate-200">
+            {flightActive && timelineRecording && !flightScore?.notes.length && (
+              <div data-spatial-menu="Flight preparation" className="pointer-events-none absolute inset-0 grid place-items-center p-5 text-center text-sm text-slate-200">
+                <span data-spatial-status role={measuredFlight?.error ? 'alert' : 'status'}>{measuredFlight?.error
+                  ? 'Could not prepare flight events. ' + measuredFlight.error : flightScore
+                    ? 'No flight events were found in this recording.' : 'Preparing flight events…'}</span>
+              </div>
+            )}
+            {flightActive && flightScore && timelineAtStart && !timelinePlaying && openingCue > 0 && (
+              <div data-spatial-menu="Flight preview" className="absolute top-3 left-3 flex items-center gap-3 rounded-md border border-white/15 bg-slate-950/85 px-3 py-2 text-xs text-slate-200">
                 <span data-spatial-status>Opening preview · {openingCue.toFixed(1)}s</span>
                 <button className="font-semibold text-cyan-200" onClick={toggleTransport}>Play from start</button>
               </div>
@@ -2168,7 +2212,7 @@ export default function App() {
           noteLayoutControls={<NoteLayoutControls value={noteLayout} onChange={value => setNoteLayout(normalizeNoteLayout(value))} />}
           modelControls={<ModelChannelControls kind={modelKind} settings={modelSettings[modelKind]} channels={modelChannels} onChange={settings=>setModelSettings(prev=>({...prev,[modelKind]:settings}))} onImport={(kind,settings)=>{setModelSettings(prev=>({...prev,[kind]:settings}));setNoteSource(kind==='glb'?'glb':'mesh');}} />}
           modelBackgroundControls={<div className="space-y-2 text-xs text-white/70"><label>3D Background<select aria-label="3D Background" className="block w-full rounded bg-slate-800 p-2" value={modelBackground} onChange={e=>setModelBackground(e.target.value as BackgroundChoice)}>{(['cosmos','midnight','charcoal','slate','ivory','white','mirror','hdri'] as const).map(c=><option key={c} value={c}>{c==='hdri'?'HDRI panorama + lighting':c==='mirror'?'Mirror dome (live reflections)':c}</option>)}</select></label>{modelBackground==='hdri'&&<label className="block">Load equirectangular HDR / EXR<input aria-label="Load HDRI" type="file" accept=".hdr,.exr" onChange={e=>{const f=e.target.files?.[0];if(f){setBackgroundError('');setHdri({url:URL.createObjectURL(f),name:f.name});}e.target.value='';}}/>{hdri?.name}</label>}{backgroundError&&<p role="alert">{backgroundError}</p>}<p className="text-white/40">The mirror dome reflects the stage live. HDRIs provide panoramic backgrounds and material lighting. Gaussian splat scenes are planned for a later stage.</p></div>}
-          noteSource={acousticScene ? 'formula' : noteSource}
+          noteSource={sceneNoteSource}
           setNoteSource={setNoteSource}
           meshUseMtl={meshUseMtl}
           setMeshUseMtl={setMeshUseMtl}
@@ -2186,7 +2230,7 @@ export default function App() {
           setPrismSlice={setPrismSlice}
           prismPerChannel={prismPerChannel}
           setPrismPerChannel={setPrismPerChannel}
-          prismFlightControls={<PrismFlightControls value={prismFlight} onChange={changePrismFlight} onLook={applyPrismLook} onShowcase={applyFlightShowcase} meshLibrary={MESH_LIBRARY} perChannel={prismPerChannel} midiChannels={modelChannels} materialProfile={webgpuMaterial} midi={visualScore} getMusicTime={getMusicTime} />}
+          prismFlightControls={<PrismFlightControls value={prismFlight} onChange={changePrismFlight} onLook={applyPrismLook} onShowcase={applyFlightShowcase} meshLibrary={MESH_LIBRARY} perChannel={prismPerChannel} channels={flightChannels} materialProfile={webgpuMaterial} score={flightScore} getMusicTime={flightActive ? getMeasuredFlightTime : getMusicTime} />}
           collapsed={controlsCollapsed}
           onCollapse={() => setControlsCollapsed(true)}
           pageMode={pageMode}
@@ -2195,9 +2239,9 @@ export default function App() {
           midiLibrary={MIDI_LIBRARY.map(({ id, name }) => ({ id, name }))}
           onSelectLibrary={loadLibraryEntry}
           timelineControls={<TimelineControls enabled={timelineActive} visible={audioSync && audioSource !== 'mic'}
-            showcase={mftShowcase} onShowcase={setMftShowcase} status={timelineStatus} setStatus={setTimelineStatus}
+            status={timelineStatus} setStatus={setTimelineStatus}
             onAtStart={setTimelineAtStart}
-            view={mftView} onView={setMftView} alignment={alignment} onAlignment={setAlignment} driver={folderDriver} onDriver={setFolderDriver} onScore={setFolderScore} onRecording={setTimelineRecording}
+            view={mftView} onView={setMftView} alignment={alignment} onAlignment={setAlignment} driver={folderDriver} onDriver={changeFolderDriver} onScore={setFolderScore} onRecording={setTimelineRecording}
             onSelect={() => setAudioSource('mft')} mediaRef={timelineMediaRef} onPlayback={playing => {
             setTimelinePlaying(playing);
             if (playing) setTimelinePlayError('');
@@ -2242,7 +2286,7 @@ export default function App() {
         <div className="hidden md:flex gap-8">
           <span>Phase t: [0, 4π]</span>
           <FooterVerts />
-          <span>Mode: {pageMode === 'letters' ? 'ALPHABET SPHERE' : noteSource === 'prism' ? (prismFlight.prismAutoDirector && prismFlight.prismAutoCast ? 'PRISM / AUTO CAST' : `PRISM / ${prismFlight.prismShape.toUpperCase()}`) : noteSource !== 'formula' ? noteSource.toUpperCase() : show3D ? (selectedFormula.parametric ? 'SURFACE(P,Q)' : (webgpuGeometry !== 'auto' ? webgpuGeometry : selectedFormula.geometryMode)?.toUpperCase() || 'VARIED_3D') : 'ORTHO_2D'}</span>
+          <span>Mode: {sceneLabel}</span>
         </div>
         <FooterStats />
       </footer>

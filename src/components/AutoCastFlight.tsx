@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useXR } from '@react-three/xr';
 import type { WebGPUMaterialProfile } from '../constants';
-import type { ParsedMidi } from '../lib/midi';
+import type { FlightScore } from '../lib/flightScore';
 import type { FlightAutoPlan } from '../lib/flightAutoDirector';
 import { FLIGHT_AUTO_TRANSITION_SECONDS } from '../lib/flightAutoDirector';
 import { createFlightAutoCastPlan } from '../lib/flightAutoCast';
@@ -20,15 +20,15 @@ type PreparedCast = { data: PreparedMixedFlightSources };
 
 /** A maximum of two actor pools, never one pool per visited phrase. Source
  * preloads contain cached templates only and create no actors/GPU draws. */
-export default function AutoCastFlight({ midi, data, plan, index, getMusicTime,
+export default function AutoCastFlight({ score, data, plan, index, getMusicTime,
   showWireframe, trailLength, effects, colorMode = 'full', sliceWidth = 0.14, onStatus, transitionStyle = 'ripple' }: {
-  midi: ParsedMidi; data: PrismScoreData; plan: FlightAutoPlan; index: number;
+  score: FlightScore; data: PrismScoreData; plan: FlightAutoPlan; index: number;
   getMusicTime?: () => { time: number; duration: number }; materialProfile: WebGPUMaterialProfile; finish: PrismFinish;
   showWireframe: boolean; trailLength: number; effects: FlightEffectsSettings;
   colorMode?: PrismColorMode; sliceWidth?: number; onStatus?: (status: string) => void;
   transitionStyle?: FlightCastTransitionStyle;
 }) {
-  const castPlan = useMemo(() => createFlightAutoCastPlan(midi, plan), [midi, plan]);
+  const castPlan = useMemo(() => createFlightAutoCastPlan(score, plan), [score, plan]);
   // Automatic maps name every source and surface explicitly. Unrelated global
   // material edits must not invalidate their prepared sources or active pools.
   const choices = useMemo(() => castPlan.casts.map(map => resolveMixedFlightChoices(castPlan.channels, map, 'auto', 'ornament')),

@@ -1,4 +1,5 @@
-import { FLIGHT_SHOWCASES, normalizeFlightEffects, type FlightEffectsSettings, type FlightShowcase } from './flightEffects';
+import { FLIGHT_SHOWCASES, normalizeFlightEffects, type FlightEffectsSettings } from './flightEffects';
+import { flightShowcaseState } from './flightLanding';
 import { MFT_VIEWS, type MftView } from '../mft/views';
 import { FLIGHT_CAMERA_STYLES, type FlightCameraStyle } from './flightCameraStyles';
 import { FLIGHT_CAST_STYLES, type FlightCastStyle } from './flightAutoCastSettings';
@@ -50,7 +51,6 @@ export type SharedState = {
   bloomIntensity?: number;
   audioSource?: 'mic' | 'midi' | 'mft';
   mftView?: MftView;
-  mftShowcase?: FlightShowcase;
   noteMeshes?: boolean;
   noteFxAmount?: number;
   noteFxMode?: 'both' | 'morph' | 'pulse' | 'off';
@@ -89,7 +89,7 @@ function oneOf<T extends string>(value: string | undefined, allowed: readonly T[
   return allowed.includes(value as T) ? (value as T) : undefined;
 }
 
-function parseParams(params: URLSearchParams): SharedState {
+function parseParams(params: URLSearchParams, defaultSource?: SharedState['audioSource']): SharedState {
   const state: SharedState = {};
   const read = (key: string) => params.get(key) ?? undefined;
 
@@ -116,7 +116,6 @@ function parseParams(params: URLSearchParams): SharedState {
   state.postFX = flag('fx');
   state.audioSource = oneOf(read('asrc'), ['mic', 'midi', 'mft'] as const);
   state.mftView = oneOf(read('mftv'), MFT_VIEWS.map(([id]) => id));
-  state.mftShowcase = oneOf(read('mfts'), FLIGHT_SHOWCASES.map(scene => scene.id));
   state.noteMeshes = flag('nm');
   const noteFx = read('nfa');
   if (noteFx !== undefined && Number.isFinite(parseFloat(noteFx))) state.noteFxAmount = Math.min(8, Math.max(0, parseFloat(noteFx)));
@@ -182,6 +181,11 @@ function parseParams(params: URLSearchParams): SharedState {
   if (bloom !== undefined && Number.isFinite(parseFloat(bloom))) state.bloomIntensity = Math.min(3, Math.max(0, parseFloat(bloom)));
   const lineWidth = read('lw');
   if (lineWidth !== undefined && Number.isFinite(parseFloat(lineWidth))) state.lineWidth = Math.min(0.5, Math.max(0, parseFloat(lineWidth)));
+  // Through 2.26 the folder player stored its preset alongside a separate MIDI studio.
+  const legacyScene = oneOf(read('mfts'), FLIGHT_SHOWCASES.map(scene => scene.id));
+  if (legacyScene && (state.audioSource ?? defaultSource) === 'mft') {
+    Object.assign(state, flightShowcaseState(legacyScene));
+  }
   return state;
 }
 
@@ -239,7 +243,7 @@ export function loadSharedState(): SharedState {
   if (querySource) stored.audioSource = querySource;
   const hash = location.hash.replace(/^#/, '');
   if (!hash) return stored;
-  const fromHash = parseParams(new URLSearchParams(hash));
+  const fromHash = parseParams(new URLSearchParams(hash), stored.audioSource);
   return { ...stored, ...Object.fromEntries(Object.entries(fromHash).filter(([, v]) => v !== undefined)) };
 }
 
@@ -270,7 +274,6 @@ export function persistSharedState(state: Required<Omit<SharedState, 'formulaId'
   params.set('bl', state.bloomIntensity.toFixed(2));
   params.set('asrc', state.audioSource);
   params.set('mftv', state.mftView);
-  params.set('mfts', state.mftShowcase);
   params.set('nm', state.noteMeshes ? '1' : '0');
   params.set('nfa', state.noteFxAmount.toFixed(2));
   params.set('nfm', state.noteFxMode);

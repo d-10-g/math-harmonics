@@ -903,13 +903,13 @@ export default function Controls({
                 </div>
               </div>
 
-              {!mftView && <>
               <div className="space-y-2">
                 <div>
                   <div className="text-xs font-semibold text-white/80">Light Rig</div>
                   <div className="text-[9px] text-white/30 font-mono">Preset Light Direction &amp; Color</div>
                 </div>
                 <select
+                  aria-label="Light rig"
                   value={webgpuLightingPreset}
                   onChange={(e) => setWebgpuLightingPreset(e.target.value as WebGPULightingPreset)}
                   className="w-full rounded-md border border-white/10 bg-black/45 px-3 py-2 text-[10px] font-mono uppercase tracking-[0.12em] text-cyan-100 outline-none transition-colors focus:border-cyan-300/50"
@@ -958,6 +958,7 @@ export default function Controls({
                 </div>
               </div>
 
+              {!mftView && <>
               <div className="space-y-2">
                 <div>
                   <div className="text-xs font-semibold text-white/80">Geometry Override</div>
@@ -1035,6 +1036,7 @@ export default function Controls({
                 </button>
               </div>
 
+              </>}
               <div className="space-y-2">
                 <div className="flex justify-between items-center">
                   <div>
@@ -1091,7 +1093,6 @@ export default function Controls({
                   />
                 </div>
               </div>
-              </>}
             </div>
 
           <div className="h-[1px] bg-white/5" />
@@ -1203,6 +1204,8 @@ export default function Controls({
             </button>
           </div>
 
+          </>}
+          {(!mftView || mftView === 'flight') && <>
           {/* Wireframe Switch */}
           <div className="flex items-center justify-between group">
             <div>
@@ -1210,6 +1213,8 @@ export default function Controls({
               <div className="text-[9px] text-white/30 font-mono">Topological View</div>
             </div>
             <button 
+              aria-label="Wireframe"
+              aria-pressed={showWireframe}
               onClick={() => setShowWireframe(!showWireframe)}
               className={cn(
                 "w-10 h-5 rounded-full transition-all duration-300 relative flex items-center px-1",
@@ -1223,7 +1228,7 @@ export default function Controls({
             </button>
           </div>
 
-          {/* Mirror Dome Switch — formula stage only; the model stage picks
+          {/* Mirror Dome Switch — the model stage picks
               its dome from the 3D Background list above */}
           {!modelStage && <div className="flex items-center justify-between group">
             <div>
@@ -1248,6 +1253,8 @@ export default function Controls({
 
           <div className="h-[1px] bg-white/5" />
 
+          </>}
+          {!mftView && <>
           {/* Speed Slider — leads the panel on the audio page */}
           <div className={cn("space-y-3 group", pageMode === 'audio' && "-order-2")}>
             <div className="flex justify-between items-center">
@@ -1393,7 +1400,7 @@ export default function Controls({
                       )}
                     </div>
                   )}
-                  {(audioSource === 'midi' || (audioSource === 'mft' && midiName)) && (
+                  {(audioSource === 'midi' || (audioSource === 'mft' && (midiName || mftView === 'flight'))) && (
                     <div className="space-y-2">
                       <div className={cn("flex items-center justify-between group", noteSource === 'prism' && "hidden")}>
                         <div>
@@ -1472,6 +1479,7 @@ export default function Controls({
                       </div>
                       {noteSource !== 'prism' && noteLayoutControls}
                       <div>
+                        {mftView !== 'flight' && <>
                         <div className="text-xs font-semibold text-white/80">Note Visuals</div>
                         <div className="text-[9px] text-white/30 font-mono">What Each Note Renders As</div>
                         <div className="mt-1.5 grid grid-cols-4 gap-1">
@@ -1491,6 +1499,7 @@ export default function Controls({
                             </button>
                           ))}
                         </div>
+                        </>}
                         {modelStage && <div data-spatial-section="Models and channel mappings">{modelControls}</div>}
                         {noteSource === 'prism' && (
                           <div data-spatial-section="Prism canvas" className="mt-2 space-y-2.5 rounded-lg border border-fuchsia-400/20 p-2">

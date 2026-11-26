@@ -6,7 +6,7 @@ import FlightEffectsControls from './FlightEffectsControls';
 import { normalizeFlightEffects, type FlightEffectsSettings, type FlightShowcase } from '../lib/flightEffects';
 import { FLIGHT_CAMERA_STYLES, normalizeFlightCameraStyle, normalizeFlightCameraEnergy, type FlightCameraStyle } from '../lib/flightCameraStyles';
 import FlightAutoStatus from './FlightAutoStatus';
-import type { ParsedMidi } from '../lib/midi';
+import type { FlightScore } from '../lib/flightScore';
 import { FLIGHT_CAST_STYLES, normalizeFlightCastStyle, type FlightCastStyle } from '../lib/flightAutoCastSettings';
 
 export type PrismFlightSettings = {
@@ -35,23 +35,23 @@ const FINISHES: Array<[PrismFinish, string]> = [
   ['spectrum', 'Luminous spectrum'], ['ornament', 'Polished ornament · PBR'], ['glass', 'Colored glass · PBR'],
 ];
 
-export default function PrismFlightControls({ value, onChange, onLook, meshLibrary, perChannel, midiChannels = [0, 1, 2, 3], materialProfile = 'auto', onShowcase, midi, getMusicTime }: {
+export default function PrismFlightControls({ value, onChange, onLook, meshLibrary, perChannel, channels = [0, 1, 2, 3], materialProfile = 'auto', onShowcase, score, getMusicTime }: {
   value: PrismFlightSettings;
   onChange: (patch: Partial<PrismFlightSettings>) => void;
   onLook: (look: PrismLook) => void;
   meshLibrary: string[];
   perChannel: boolean;
-  midiChannels?: number[];
+  channels?: number[];
   materialProfile?: WebGPUMaterialProfile;
   onShowcase?: (id: FlightShowcase) => void;
-  midi?: ParsedMidi | null;
+  score?: FlightScore | null;
   getMusicTime?: () => { time: number; duration: number };
 }) {
   const selectClass = 'mt-1 block w-full rounded-md border border-white/15 bg-slate-950 p-2 text-[11px] text-fuchsia-100';
   return <div className="space-y-3 border-b border-fuchsia-300/15 pb-3">
     <div>
       <div className="text-xs font-semibold text-fuchsia-200">Flight studio</div>
-      <p className="mt-1 text-[10px] leading-relaxed text-white/50">Paint the score through space. Try a look, then mix shapes, surfaces, and flight paths.</p>
+      <p className="mt-1 text-[10px] leading-relaxed text-white/50">Choose a look below. For Prism Bloom and the other showcases, scroll to Flight FX.</p>
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         {([
           ['spectral', 'Spectral ribbons', 'from-fuchsia-500/25 to-cyan-500/15'],
@@ -90,7 +90,7 @@ export default function PrismFlightControls({ value, onChange, onLook, meshLibra
           {FLIGHT_CAST_STYLES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </label>
-      {value.prismAutoDirector && <FlightAutoStatus midi={midi ?? null} getMusicTime={getMusicTime} autoCast={value.prismAutoCast} />}
+      {value.prismAutoDirector && <FlightAutoStatus midi={score ?? null} getMusicTime={getMusicTime} autoCast={value.prismAutoCast} />}
       <label className="flex cursor-pointer items-center justify-between gap-3 text-xs font-semibold text-cyan-100">
         <span>Camera follow</span>
         <input aria-label="Camera follow" type="checkbox" checked={value.prismCameraFollow}
@@ -143,7 +143,7 @@ export default function PrismFlightControls({ value, onChange, onLook, meshLibra
     </label>}
     {value.prismAutoDirector && value.prismAutoCast && <p className="text-[10px] leading-relaxed text-amber-100/65">The phrase cast above is automatic. The settings below are your saved manual cast; editing a source, shape, or surface takes over casting.</p>}
     {(value.prismShape === 'glb' || value.prismShape === 'mixed') && <PrismChannelControls value={value.prismChannels ?? {}}
-      onChange={prismChannels => onChange({ prismChannels, ...(value.prismAutoCast ? { prismAutoCast: false } : {}) })} channels={midiChannels} materialProfile={materialProfile} finish={value.prismFinish} mixed={value.prismShape === 'mixed'} />}
+      onChange={prismChannels => onChange({ prismChannels, ...(value.prismAutoCast ? { prismAutoCast: false } : {}) })} channels={channels} channelLabels={score?.channelLabels} materialProfile={materialProfile} finish={value.prismFinish} mixed={value.prismShape === 'mixed'} />}
     <label className="block text-[10px] text-white/65">
       <span className="flex justify-between"><span>Flight divergence</span><span className="font-mono text-fuchsia-200">{value.prismPathSpread.toFixed(1)}×</span></span>
       <input aria-label="Prism flight divergence" type="range" min={0} max={2} step={0.1}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useXR } from '@react-three/xr';
 import * as THREE from 'three';
 import { SustainMap, type ParsedMidi } from '../lib/midi';
 import { prismLowerBound } from '../lib/prismTrail';
@@ -81,9 +82,31 @@ function scoreStrip(midi: ParsedMidi) {
   }};
 }
 
-export default function MftScoreStrip({ midi, getTime }: { midi: ParsedMidi; getTime: () => number }) {
+export default function MftScoreStrip({ midi, getTime, inFlight = false }: {
+  midi: ParsedMidi; getTime: () => number; inFlight?: boolean;
+}) {
   const strip = useMemo(() => scoreStrip(midi), [midi]);
+  const xr = useXR(state => Boolean(state.session));
+  const foreground = inFlight && !xr;
+  useEffect(() => {
+    if (foreground) return;
+    strip.group.position.set(0, 0, 0);
+    strip.group.quaternion.identity();
+    strip.group.scale.setScalar(1);
+  }, [strip, foreground]);
   useEffect(() => () => strip.dispose(), [strip]);
-  useFrame(() => strip.update(getTime()));
-  return <primitive object={strip.group} />;
+  useFrame(({ camera }) => {
+    strip.update(getTime());
+    if (!foreground || !(camera instanceof THREE.PerspectiveCamera)) return;
+    // Keep the authored notes in view as the desktop director turns. In XR
+    // the strip stays on the stage and moves with the user's grab controls.
+    const distance = 2;
+    const viewHeight = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV() / 2));
+    const scale = Math.min(viewHeight * camera.aspect * .84 / width, viewHeight * .13 / height);
+    strip.group.scale.setScalar(scale);
+    strip.group.position.set(0, -viewHeight * .39 - (bottom + height / 2) * scale, -distance - 2.5 * scale);
+    camera.localToWorld(strip.group.position);
+    camera.getWorldQuaternion(strip.group.quaternion);
+  });
+  return <primitive object={strip.group} dispose={null} />;
 }
