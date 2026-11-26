@@ -9,6 +9,7 @@ import { ContactShadows, OrbitControls } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
+import { LANDSCAPE_ROTATION, type MftView } from '../mft/views';
 import { compile } from 'mathjs';
 import {
   Formula,
@@ -907,6 +908,7 @@ interface GraphViewProps {
   noteLayout?: NoteLayoutSettings;
   modelScene?: React.ReactNode;
   mftScene?: React.ReactNode;
+  mftView?: MftView;
   // Alphabet Sphere settings while the Letters page is on stage.
   alphabet?: AlphabetSettings;
   setAlphabetTour?: (on: boolean) => void;
@@ -1993,9 +1995,11 @@ function XREnvironment({ preset, backdropVisible: requestedBackdrop, showStarfie
   // Round sprite for the stars — default point sprites are untextured
   // SQUARES, which read as scattered grey boxes when they catch the eye.
   const starSprite = useMemo(() => {
+    if (!showStarfield) return null;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 64;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
     const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
     gradient.addColorStop(0, 'rgba(255,255,255,1)');
     gradient.addColorStop(0.35, 'rgba(255,255,255,0.75)');
@@ -2003,9 +2007,9 @@ function XREnvironment({ preset, backdropVisible: requestedBackdrop, showStarfie
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(canvas);
-  }, []);
+  }, [showStarfield]);
 
-  useEffect(() => () => starSprite.dispose(), [starSprite]);
+  useEffect(() => () => starSprite?.dispose(), [starSprite]);
 
   const stars = useMemo(() => {
     const count = 1200;
@@ -2092,6 +2096,7 @@ type SpatialGesture = {
 function SpatialWrapper({
   children,
   modelMode = false,
+  mftView,
   xrVisualTransform,
   setXrVisualTransform,
   dragOffsetRef,
@@ -2099,6 +2104,7 @@ function SpatialWrapper({
 }: {
   children: React.ReactNode;
   modelMode?: boolean;
+  mftView?: MftView;
   xrVisualTransform: XRVisualTransform;
   setXrVisualTransform?: XRVisualTransformSetter;
   dragOffsetRef: React.MutableRefObject<THREE.Vector3>;
@@ -2239,7 +2245,7 @@ function SpatialWrapper({
 
   return (
     <>
-      {!isPresenting && !modelMode && <DesktopOrbitControls />}
+      {!isPresenting && !modelMode && <DesktopOrbitControls key={mftView} landscape={mftView === 'landscape'} />}
 
       <group
         ref={groupRef}
@@ -2259,7 +2265,7 @@ function SpatialWrapper({
 
 // Orbit controls with sane zoom bounds; double-click anywhere on the canvas
 // snaps the camera back to its starting framing.
-function DesktopOrbitControls() {
+function DesktopOrbitControls({ landscape }: { landscape: boolean }) {
   const { gl, camera } = useThree();
   const controlsRef = useRef<any>(null);
 
@@ -2268,7 +2274,9 @@ function DesktopOrbitControls() {
     if (!controls) return;
     controls.target.set(0, 0, 0);
     camera.position.set(0, 0, 25);
+    const previousUp = camera.up.clone();
     camera.up.set(0, 1, 0);
+    if (landscape) camera.up.applyEuler(new THREE.Euler(...LANDSCAPE_ROTATION));
     if (camera instanceof THREE.PerspectiveCamera) {
       camera.zoom = 1;
       camera.fov = 50;
@@ -2287,10 +2295,14 @@ function DesktopOrbitControls() {
       controls.enableDamping = damping;
     };
     gl.domElement.addEventListener('dblclick', handleDoubleClick);
-    return () => gl.domElement.removeEventListener('dblclick', handleDoubleClick);
-  }, [camera, gl]);
+    return () => {
+      gl.domElement.removeEventListener('dblclick', handleDoubleClick);
+      camera.up.copy(previousUp);
+    };
+  }, [camera, gl, landscape]);
 
-  return <OrbitControls ref={controlsRef} makeDefault enableDamping minDistance={6} maxDistance={70} />;
+  return <OrbitControls ref={controlsRef} makeDefault enableDamping minDistance={landscape ? 12 : 6}
+    maxDistance={70} maxPolarAngle={landscape ? Math.PI / 2 - 0.14 : Math.PI} />;
 }
 
 function XRAlphaController() {
@@ -2670,6 +2682,7 @@ export default function GraphView({
   noteLayout = DEFAULT_NOTE_LAYOUT,
   modelScene,
   mftScene,
+  mftView,
   alphabet,
   setAlphabetTour,
   formula,
@@ -2829,17 +2842,20 @@ export default function GraphView({
         }}
       >
         <XR store={xrStore}>
-          <CursorReadout targetRef={readoutRef} enabled={!show3D && !alphabet && !mftScene} />
+          <CursorReadout targetRef={readoutRef} enabled={!show3D && !alphabet && !mftView} />
           <XRPlayerOrigin originRef={xrOriginRef} />
           <XRJoystickLocomotion originRef={xrOriginRef} />
           <XRVisualThumbstickControls setXrVisualTransform={setXrVisualTransform} />
           <XRBeatHaptics enabled={xrHaptics ?? false} />
           <XRMusicButtons midiActive={midiActive} onToggleMusic={onToggleMusic} onCycleLibrary={onCycleLibrary} />
           <XRAlphaController />
-          {alphabet ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}><AlphabetSphere settings={alphabet} onTourInterrupted={() => setAlphabetTour?.(false)} /></SpatialWrapper> : mftScene ? (
+          {alphabet ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}><AlphabetSphere settings={alphabet} onTourInterrupted={() => setAlphabetTour?.(false)} /></SpatialWrapper> : mftView ? (
             <>
             <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment} showStarfield={showStarfield} xrBackdropOnly />
-            <SpatialWrapper key="mft" xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>
+            {mftView === 'flight' && <RigEnvironment preset={webgpuLightingPreset} intensity={webgpuLighting} />}
+            {mftView === 'flight' && <PostEffects enabled={postFX} bloom={bloomIntensity} />}
+            <SpatialWrapper key="mft" mftView={mftView} xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>
+              {mftView === 'flight' && <LightingRig preset={webgpuLightingPreset} intensity={webgpuLighting} />}
               {mftScene}
             </SpatialWrapper>
             </>
@@ -2971,9 +2987,9 @@ export default function GraphView({
         </XR>
       </Canvas>
       
-      {!mftScene && noteSource === 'prism' && (prismShape === 'glb' || prismShape === 'mixed') && prismStatus && <div data-spatial-menu="Flight status" className="pointer-events-none absolute bottom-3 left-3 right-3 text-[10px] text-cyan-100/75"><span data-spatial-status role="status" className="rounded-md border border-cyan-300/15 bg-black/65 px-2 py-1.5 backdrop-blur">{prismStatus}</span></div>}
+      {!mftView && noteSource === 'prism' && (prismShape === 'glb' || prismShape === 'mixed') && prismStatus && <div data-spatial-menu="Flight status" className="pointer-events-none absolute bottom-3 left-3 right-3 text-[10px] text-cyan-100/75"><span data-spatial-status role="status" className="rounded-md border border-cyan-300/15 bg-black/65 px-2 py-1.5 backdrop-blur">{prismStatus}</span></div>}
 
-      {!show3D && !alphabet && !mftScene && (
+      {!show3D && !alphabet && !mftView && (
         <div
           ref={readoutRef}
           className="absolute bottom-4 left-4 min-h-[22px] min-w-[130px] rounded border border-cyan-400/15 bg-black/55 px-2.5 py-1 font-mono text-[10px] text-cyan-200/80 backdrop-blur pointer-events-none"

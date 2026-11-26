@@ -2,7 +2,7 @@
   "name": "math-harmonics",
   "productName": "Harmonic.OS",
   "private": true,
-  "version": "2.25.0",
+  "version": "2.26.0",
   "type": "module",
   "main": "electron.js",
   "scripts": {
@@ -42,7 +42,8 @@
     "validate:flight-landing": "tsx scripts/validate-flight-landing.ts",
     "validate:flight-motion": "tsx scripts/validate-flight-motion.ts",
     "validate:flight-scenes": "tsx scripts/validate-flight-scenes.ts",
-    "validate:mft": "tsx scripts/validate-mft.ts"
+    "validate:mft": "tsx scripts/validate-mft.ts",
+    "validate:mft-browser": "node scripts/validate-mft-browser.mjs"
   },
   "build": {
     "appId": "com.d10g.math-harmonics",

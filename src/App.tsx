@@ -4,8 +4,12 @@ import { TimelineControls, type Driver, type FolderScore, type StageRecording } 
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Alignment } from './mft/visualSignals';
+import { openingFlightCue, type Alignment } from './mft/visualSignals';
+import type { MftView } from './mft/views';
 import MftScoreStrip from './mft/MftScoreStrip';
+import MftFlight from './mft/MftFlight';
+import MftLandscape from './mft/MftLandscape';
+import MftStage from './mft/MftStage';
 
 import NoteLayoutControls from './components/NoteLayoutControls';
 import { normalizeNoteLayout } from './lib/noteLayout';
@@ -21,7 +25,7 @@ import Controls from './components/Controls';
 import PrismFlightControls, { type PrismFlightSettings, type PrismLook } from './components/PrismFlightControls';
 import ErrorBoundary from './components/ErrorBoundary';
 import { normalizeFlightEffects, type FlightShowcase } from './lib/flightEffects';
-import { flightScene } from './lib/flightScenes';
+import { FLIGHT_SCENES, flightScene } from './lib/flightScenes';
 import { normalizeFlightCameraStyle, normalizeFlightCameraEnergy } from './lib/flightCameraStyles';
 import { normalizeFlightCastStyle } from './lib/flightAutoCastSettings';
 import { flightLandingState } from './lib/flightLanding';
@@ -29,8 +33,6 @@ import { MIDI_LIBRARY, DEFAULT_LANDING_SCORE_ID } from './lib/musicLibrary';
 
 // The WebGPU path (three/webgpu + TSL) is a large chunk; load it only when
 // the WebGPU renderer is actually selected. Headsets default to WebGL.
-const MftLandscape = lazy(() => import('./mft/MftLandscape'));
-const MftStage = lazy(() => import('./mft/MftStage'));
 const WebGPUView = lazy(() => import('./components/WebGPUView'));
 import {
   PRESET_FORMULAS,
@@ -626,11 +628,22 @@ export default function App() {
   const timelineMediaRef = useRef<HTMLAudioElement>(null);
   const [timelinePlayError, setTimelinePlayError] = useState('');
   const [timelineRecording, setTimelineRecording] = useState<StageRecording | null>(null);
-  const [mftView, setMftView] = useState<'fan' | 'landscape'>(initialShared.mftView ?? 'fan');
-  const AcousticStage = mftView === 'fan' ? MftStage : MftLandscape;
+  const [mftView, setMftView] = useState<MftView>(initialShared.mftView ?? 'flight');
+  const [mftShowcase, setMftShowcase] = useState<FlightShowcase>(initialShared.mftShowcase ?? 'prism-bloom');
+  const [timelineStatus, setTimelineStatus] = useState('');
+  const AcousticStage = { fan: MftStage, landscape: MftLandscape, flight: MftFlight }[mftView];
   const [alignment, setAlignment] = useState<Alignment>('causal');
   const getTimelineTime = useCallback(() => timelineMediaRef.current?.currentTime ?? 0, []);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
+  const [timelineAtStart, setTimelineAtStart] = useState(true);
+  const flightActive = acousticScene && mftView === 'flight';
+  const openingCue = useMemo(() => flightActive && timelineRecording
+    ? openingFlightCue(timelineRecording.timeline, alignment) : 0, [flightActive, timelineRecording, alignment]);
+  const getFlightTime = useCallback(() => {
+    const time = getTimelineTime();
+    return time === 0 && !timelinePlaying ? openingCue : time;
+  }, [getTimelineTime, timelinePlaying, openingCue]);
+  const getStageTime = flightActive ? getFlightTime : getTimelineTime;
   useEffect(() => setTimelinePlayError(''), [timelineRecording, timelineActive]);
   useEffect(() => {
     if (timelineActive) midiAudioRef.current?.pause();
@@ -1589,7 +1602,7 @@ export default function App() {
       autoPilotShuffle,
       postFX,
       bloomIntensity,
-      audioSource, mftView,
+      audioSource, mftView, mftShowcase,
       noteMeshes,
       noteFxAmount,
       noteFxMode,
@@ -1605,7 +1618,7 @@ export default function App() {
       ...prismFlight,
       alphabet
     });
-  }, [selectedFormula.id, selectedShader.id, rendererMode, show3D, showWireframe, showArtifacts, showMirrors, speed, webgpuGeometry, webgpuMaterial, webgpuLightingPreset, webgpuLighting, autoStyle, showEnvironment, showStarfield, lineWidth, cycleFavoritesOnly, autoPilotShuffle, postFX, bloomIntensity, audioSource, mftView, noteMeshes, noteFxAmount, noteFxMode, noteSpread, noteLayout, noteSource, meshUseMtl, meshAssign, noteDisplay, prismColor, prismSlice, prismPerChannel, prismFlight, alphabet]);
+  }, [selectedFormula.id, selectedShader.id, rendererMode, show3D, showWireframe, showArtifacts, showMirrors, speed, webgpuGeometry, webgpuMaterial, webgpuLightingPreset, webgpuLighting, autoStyle, showEnvironment, showStarfield, lineWidth, cycleFavoritesOnly, autoPilotShuffle, postFX, bloomIntensity, audioSource, mftView, mftShowcase, noteMeshes, noteFxAmount, noteFxMode, noteSpread, noteLayout, noteSource, meshUseMtl, meshAssign, noteDisplay, prismColor, prismSlice, prismPerChannel, prismFlight, alphabet]);
 
   // Keyboard transport: Space play/pause, arrows cycle presets, F fullscreen.
   useEffect(() => {
@@ -1927,12 +1940,13 @@ export default function App() {
                 midi={visualScore}
                 alphabet={pageMode === 'letters' ? alphabet : undefined}
                 setAlphabetTour={(on) => setAlphabet({ tour: on })}
-                mftScene={acousticScene ? <Suspense fallback={null}>
-                  {timelineRecording && <AcousticStage timeline={timelineRecording.timeline} alignment={alignment}
-                    getTime={getTimelineTime} showBackdrop={showEnvironment} combined={folderDriver === 'both'}>
-                    {folderDriver === 'both' && folderScore && <MftScoreStrip midi={folderScore} getTime={getTimelineTime} />}
-                  </AcousticStage>}
-                </Suspense> : undefined}
+                mftView={acousticScene ? mftView : undefined}
+                mftScene={acousticScene && timelineRecording && (
+                  <AcousticStage timeline={timelineRecording.timeline} alignment={alignment} playing={timelinePlaying}
+                    getTime={getStageTime} showBackdrop={showEnvironment} combined={folderDriver === 'both'} showcase={mftShowcase}>
+                    {folderDriver === 'both' && folderScore && <MftScoreStrip midi={folderScore} getTime={getStageTime} />}
+                  </AcousticStage>
+                )}
                 modelScene={useScoreScene && (noteSource === 'mesh' || noteSource === 'glb') ? <ModelScene midi={visualScore} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
                 formula={selectedFormula}
                 shader={selectedShader}
@@ -1983,7 +1997,7 @@ export default function App() {
                 prismAutoCast={prismFlight.prismAutoCast}
                 prismCastStyle={prismFlight.prismCastStyle}
                 webgpuLighting={webgpuLighting}
-                webgpuLightingPreset={webgpuLightingPreset}
+                webgpuLightingPreset={flightActive ? FLIGHT_SCENES[mftShowcase].lighting : webgpuLightingPreset}
                 webgpuMaterial={webgpuMaterial}
                 webgpuGeometry={webgpuGeometry}
                 showEnvironment={showEnvironment}
@@ -2027,6 +2041,17 @@ export default function App() {
               />
             )}
             </ErrorBoundary>
+            {acousticScene && !timelineRecording && (
+              <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-slate-200">
+                {timelineStatus || 'Select an audio file in the music folder.'}
+              </div>
+            )}
+            {flightActive && timelineAtStart && !timelinePlaying && openingCue > 0 && (
+              <div data-spatial-menu="Flight preview" className="absolute bottom-3 left-3 flex items-center gap-3 rounded-md border border-white/15 bg-slate-950/85 px-3 py-2 text-xs text-slate-200">
+                <span data-spatial-status>Opening preview · {openingCue.toFixed(1)}s</span>
+                <button className="font-semibold text-cyan-200" onClick={toggleTransport}>Play from start</button>
+              </div>
+            )}
             {autoplayMuted && (
               <button
                 onClick={unmuteAutoplay}
@@ -2071,6 +2096,7 @@ export default function App() {
 
         {/* Right: Controls & Editor */}
         <Controls
+          mftView={acousticScene ? mftView : undefined}
           selectedFormula={selectedFormula}
           onUpdateFormula={handleUpdateFormula}
           selectedShader={selectedShader}
@@ -2169,6 +2195,8 @@ export default function App() {
           midiLibrary={MIDI_LIBRARY.map(({ id, name }) => ({ id, name }))}
           onSelectLibrary={loadLibraryEntry}
           timelineControls={<TimelineControls enabled={timelineActive} visible={audioSync && audioSource !== 'mic'}
+            showcase={mftShowcase} onShowcase={setMftShowcase} status={timelineStatus} setStatus={setTimelineStatus}
+            onAtStart={setTimelineAtStart}
             view={mftView} onView={setMftView} alignment={alignment} onAlignment={setAlignment} driver={folderDriver} onDriver={setFolderDriver} onScore={setFolderScore} onRecording={setTimelineRecording}
             onSelect={() => setAudioSource('mft')} mediaRef={timelineMediaRef} onPlayback={playing => {
             setTimelinePlaying(playing);

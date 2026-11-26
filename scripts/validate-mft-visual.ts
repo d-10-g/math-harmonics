@@ -5,6 +5,9 @@ import path from 'node:path';
 import { exampleFolder, exampleScore, exampleTrack } from '../src/mft/example';
 import { parseMidi } from '../src/lib/midi';
 import { openTimeline } from '../src/mft/recording';
+import { buildAcousticCast, buildAcousticFlightBlock, FLIGHT_BLOCK_SECONDS, FLIGHT_HZ } from '../src/mft/flightData';
+import { validateMftLandscape } from './validate-mft-landscape';
+import { openingFlightCue } from '../src/mft/visualSignals';
 
 // Distinct source-side changes make swapped pitch classes, channel pooling, and
 // use of the render clock in place of the source clock observable to this check.
@@ -38,12 +41,33 @@ export async function validateMftVisual(scratch: string, kit: string) {
   try {
     globalThis.fetch = async url => new Response(await readFile(path.join('public', String(url))));
     const example = await exampleFolder.prepare(exampleTrack);
+    validateMftLandscape(example);
     const score = parseMidi(await exampleFolder.score(exampleScore));
     const opening = example.sampleVisual(12, 'causal');
+    const openingCue = openingFlightCue(example, 'causal');
+    assert.ok(openingCue > 0 && openingCue <= 8 && example.sampleVisual(openingCue, 'causal').levels.some(level => level > 0));
+    assert.equal(openingFlightCue({ durationSeconds: 0.5, sampleVisual: () => example.sampleVisual(-1, 'causal') }, 'causal'), 0);
     assert.ok(score.notes.some(n => n.time < 12 && n.time + n.duration > 12));
     assert.ok(Math.max(...opening.chroma) > 0.1);
     assert.ok(opening.widths.some(v => v !== null));
     assert.notDeepEqual(opening.chroma, example.sampleVisual(21.5, 'causal').chroma);
+    const first = buildAcousticFlightBlock(example, 'causal', 0);
+    const second = buildAcousticFlightBlock(example, 'causal', 1);
+    assert.ok(first.count > 0 && second.count > 0);
+    assert.ok(first.birth.every(t => t < FLIGHT_BLOCK_SECONDS));
+    assert.ok(second.birth.every(t => t >= FLIGHT_BLOCK_SECONDS && t < example.durationSeconds));
+    assert.deepEqual(buildAcousticFlightBlock(example, 'causal', 0), first, 'Rewind reconstructs identical flight cues');
+    const cast = buildAcousticCast(first);
+    assert.equal(new Set(cast.channels).size, 4, 'The recorded example activates every authored cast role');
+    assert.ok(cast.count < first.count && cast.matrices.every(Number.isFinite));
+    assert.deepEqual(buildAcousticCast(first), cast);
+    let samples = 0;
+    const empty = buildAcousticFlightBlock({ sampleVisual(_seconds, alignment) {
+      samples++;
+      return example.sampleVisual(-1, alignment);
+    } }, 'visual', 1800);
+    assert.equal(empty.count, 0, 'Silence emits no acoustic accents');
+    assert.equal(samples, FLIGHT_HZ * FLIGHT_BLOCK_SECONDS + 1, 'An arbitrary long seek only samples its local block');
   } finally {
     globalThis.fetch = fetchBefore;
   }

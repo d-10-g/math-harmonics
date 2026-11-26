@@ -4,6 +4,14 @@ An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **
 
 **Live:** https://d-10-g.github.io/math-harmonics/
 
+## v2.26.0 — Prism flights for recordings and a visible opening landscape
+
+In **Audio Sync → Music folder timeline**, choose a recording and select **Prism flight** under **MFT view**. Its **Flight scene** selector offers the sixteen looks from the MIDI studio, including Prism Bloom, Solar Forge and Electric Tempest. Measured pitch strength and attacks drive the original flight effects and animated cast. Recordings without a companion MIDI can use every look. **Both** adds the companion score on the same clock. New visitors start in Prism Bloom. Existing view preferences carry over.
+
+At 0:00, **Pitch landscape** previews the recording’s first eight seconds, shortened for shorter recordings. Press Play to follow measured history from the start. The camera opens above the terrain after switching from another view, and desktop orbit keeps the relief in sight. **Prism flight** also labels its opening preview and offers **Play from start**. The MFT views load with the application so an open tab can switch views without fetching a new scene module.
+
+With a local production preview running, `npm run validate:mft-browser` checks actual folder selection, camera and playback behavior in Chromium. To use an existing recording, supply the local preview URL, music folder and audio filename after `--`.
+
 ## v2.25.0 — MFT acoustic scenes
 
 Open **Audio Sync → Music folder timeline** to see a verified 32-second excerpt of the bundled *Rite of Spring* recording. It opens paused at 0:12. Press **Play**, scrub the transport, or choose a music folder to use your own track and package.

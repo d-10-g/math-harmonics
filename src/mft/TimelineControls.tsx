@@ -4,6 +4,8 @@ import { parseMidi, type ParsedMidi } from '../lib/midi';
 import { browserFolder, chooseMusicFolder, supportsDirectoryPicker, type MusicFolder } from './folder';
 import type { Alignment, MftVisualTimeline } from './visualSignals';
 import { exampleFolder, exampleScore, exampleTrack } from './example';
+import { MFT_VIEWS, type MftView } from './views';
+import { FLIGHT_SHOWCASES, type FlightShowcase } from '../lib/flightEffects';
 
 type Timeline = Awaited<ReturnType<MusicFolder['prepare']>>;
 export type Driver = 'midi' | 'mft' | 'both';
@@ -29,18 +31,23 @@ function PackageDownload({ download }: { download: () => Promise<void> }) {
   </>;
 }
 
-export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver, onScore, onSelect, onRecording, onPlayback, alignment, onAlignment, view, onView }: {
+export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver, onScore, onSelect, onRecording, onPlayback, onAtStart, alignment, onAlignment, view, onView, showcase, onShowcase, status, setStatus }: {
   enabled: boolean; visible: boolean;
   mediaRef: RefObject<HTMLAudioElement>;
   driver: Driver; onDriver: (driver: Driver) => void;
   onScore: (score: FolderScore | null) => void;
   onSelect: () => void;
-  view: 'fan' | 'landscape';
-  onView: (view: 'fan' | 'landscape') => void;
+  view: MftView;
+  onView: (view: MftView) => void;
+  showcase: FlightShowcase;
+  onShowcase: (scene: FlightShowcase) => void;
+  status: string;
+  setStatus: (message: string) => void;
   alignment: Alignment;
   onAlignment: (alignment: Alignment) => void;
   onRecording: (recording: StageRecording | null) => void;
   onPlayback: (playing: boolean) => void;
+  onAtStart: (atStart: boolean) => void;
 }) {
   const [folder, setFolder] = useState<MusicFolder>();
   const [name, setName] = useState('');
@@ -48,7 +55,6 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
   const [scoreReady, setScoreReady] = useState(false);
   const [scoreError, setScoreError] = useState('');
   const [timeline, setTimeline] = useState<Timeline>();
-  const [status, setStatus] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [measurement, setMeasurement] = useState('');
   const [choosing, setChoosing] = useState(false);
@@ -112,7 +118,7 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
       setTimeline(undefined);
       setMeasurement('');
     };
-  }, [name, folder, mediaRef, retry, onRecording]);
+  }, [name, folder, mediaRef, retry, onRecording, setStatus]);
   useEffect(() => {
     let active = true;
     setScoreReady(false);
@@ -228,14 +234,19 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
       </label>
       {driver !== 'midi' && <label className="block">MFT view
         <select className={field} aria-label="MFT view" value={view} onChange={e=>onView(e.target.value as typeof view)}>
-          <option value="fan">Chroma fan</option>
-          <option value="landscape">Pitch landscape</option>
+          {MFT_VIEWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
         <span className="mt-1 block text-[11px] leading-relaxed text-indigo-100/70">
-          {view === 'fan' ? 'Twelve blades show pitch-class energy. The three ribbons trace bass, midrange and treble.' :
-            'The landscape plots pitch-class energy over time. Higher ridges mark stronger measurements.'}
+          {view === 'fan' && 'Twelve blades show pitch-class energy. The three ribbons trace bass, midrange and treble.'}
+          {view === 'landscape' && 'Height shows pitch-class strength. At the start, preview the opening passage. Press Play to follow its history.'}
+          {view === 'flight' && 'Measured pitches leave trails. Strong pitches and attacks trigger the flight effects.'}
           {driver === 'both' && ' The foreground strip follows notes from the MIDI score.'}
         </span>
+      </label>}
+      {driver !== 'midi' && view === 'flight' && <label className="block">Flight scene
+        <select className={field} aria-label="Flight scene" value={showcase} onChange={e => onShowcase(e.target.value as FlightShowcase)}>
+          {FLIGHT_SHOWCASES.map(scene => <option key={scene.id} value={scene.id}>{scene.label}</option>)}
+        </select>
       </label>}
       {!folder.scores.length && <p className="text-indigo-200/80">Add a .mid or .midi file to this folder and reopen it to enable MIDI and Both.</p>}
       {scoreError && <div role="alert">{scoreError}</div>}
@@ -258,6 +269,9 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
     <div data-spatial-status>{measurement}</div>
     <audio hidden={!enabled || !timeline} controls ref={mediaRef} aria-label="Timeline audio" className="w-full min-w-0"
       onError={() => { if (mediaRef.current?.hasAttribute('src')) setStatus('This browser could not play the verified WAV.'); }}
+      onTimeUpdate={e => onAtStart(e.currentTarget.currentTime === 0)}
+      onLoadedMetadata={e => onAtStart(e.currentTarget.currentTime === 0)}
+      onSeeked={e => onAtStart(e.currentTarget.currentTime === 0)}
       onPlay={() => onPlayback(true)} onPause={() => onPlayback(false)} />
   </div>;
 }

@@ -4,15 +4,16 @@ import { useXR } from '@react-three/xr';
 import * as THREE from 'three';
 import type { Alignment } from './recording';
 import type { MftVisualTimeline } from './visualSignals';
+import { LANDSCAPE_ROTATION } from './views';
 
 const WIDTH = 17;
 const DEPTH = 10.6;
 const COLUMNS = 96;
 const ROWS = 72;
-const HZ = 9;
-const keyNames = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+const HISTORY_SECONDS = 8;
+const keyNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const deckWidth = WIDTH + 2;
-const deckDepth = DEPTH + 1.8;
+const deckDepth = DEPTH + 3.2;
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const vertexShader = `
   varying vec3 vPos, vN, vEye;
@@ -36,8 +37,8 @@ const fragmentShader = `
     vec3 n = normalize(vN), v = normalize(vEye);
     if(!gl_FrontFacing) n=-n;
     float light = max(0.,dot(n,normalize(vec3(-.58,.76,.5))));
-    float fresnel = pow(1.-abs(dot(n,v)),2.8);
-    vec3 bed = mix(vec3(.006,.017,.075),vec3(.012,.105,.26),smoothstep(.0,1.02,h));
+    float fresnel = pow(clamp(1.-abs(dot(n,v)),0.,1.),2.8);
+    vec3 bed = mix(vec3(.014,.053,.138),vec3(.012,.105,.26),smoothstep(.0,1.02,h));
     vec3 rock = mix(bed,vec3(.018,.36,.29),smoothstep(.72,2.24,h));
     rock = mix(rock,vec3(.77,.29,.075),smoothstep(2.30,3.68,h));
     float minor = rule(vPos.y/.27);
@@ -57,61 +58,93 @@ const fragmentShader = `
     #include <colorspace_fragment>
   }`;
 
+// The deck lettering is fixed and small. Draw it as one indexed mesh so the
+// landscape never needs a second canvas, a font download or a texture atlas.
+const glyphs: Record<string, string[]> = {
+  A: ['010', '101', '111', '101', '101'], B: ['110', '101', '110', '101', '110'],
+  C: ['111', '100', '100', '100', '111'], D: ['110', '101', '101', '101', '110'],
+  E: ['111', '100', '110', '100', '111'], F: ['111', '100', '110', '100', '100'],
+  G: ['111', '100', '101', '101', '111'], '#': ['01010', '11111', '01010', '11111', '01010'],
+  N: ['1001', '1101', '1011', '1001', '1001'], O: ['111', '101', '101', '101', '111'],
+  W: ['10001', '10001', '10101', '10101', '01010'], S: ['111', '100', '111', '001', '111'],
+  '−': ['000', '000', '111', '000', '000'], '2': ['111', '001', '111', '100', '111'],
+  '4': ['101', '101', '111', '001', '001'], '6': ['111', '100', '111', '101', '111'],
+  '8': ['111', '101', '111', '101', '111'], '0': ['111', '101', '101', '101', '111'],
+  '1': ['010', '110', '010', '010', '111'], '3': ['111', '001', '111', '001', '111'],
+  '5': ['111', '100', '111', '001', '111'], '7': ['111', '001', '010', '010', '010'],
+  '9': ['111', '101', '111', '001', '111'], '.': ['0', '0', '0', '0', '1'],
+  ' ': ['00', '00', '00', '00', '00'], I: ['111', '010', '010', '010', '111'],
+  P: ['110', '101', '110', '100', '100'], R: ['110', '101', '110', '101', '101'],
+  V: ['101', '101', '101', '101', '010'], T: ['111', '010', '010', '010', '010'],
+  H: ['101', '101', '111', '101', '101'], Y: ['101', '101', '010', '010', '010'],
+};
+
+function makeDeckLettering(preview: boolean, span: number) {
+  const xyz: number[] = [];
+  const indices: number[] = [];
+  const rect = (left: number, top: number, width: number, depth: number) => {
+    const i = xyz.length / 3;
+    xyz.push(left, 0, top, left, 0, top + depth, left + width, 0, top, left + width, 0, top + depth);
+    indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3);
+  };
+  const label = (text: string, center: number, z: number, unit: number) => {
+    const letters = [...text].map(c => glyphs[c]);
+    let x = center - (letters.reduce((n, glyph) => n + glyph[0].length + 1, -1) * unit) / 2;
+    for (const glyph of letters) {
+      glyph.forEach((row, r) => {
+        for (let c = 0; c < row.length; c++) {
+          if (row[c] === '1') rect(x + c * unit, z + r * unit * 1.35, unit, unit * 1.35);
+        }
+      });
+      x += (glyph[0].length + 1) * unit;
+    }
+  };
+  for (let p = 0; p < 12; p++) {
+    const x = WIDTH * ((p + 0.5) / 12 - 0.5);
+    rect(x - 0.009, DEPTH / 2 + 0.04, 0.018, 0.12);
+    label(keyNames[p], x, DEPTH / 2 + 0.27, 0.067);
+  }
+  for (let division = 0; division <= 8; division++) {
+    const fraction = division / 8;
+    const z = DEPTH * (0.5 - fraction);
+    rect(WIDTH / 2 + 0.04, z - 0.012, 0.12, 0.024);
+    if (division % 2) continue;
+    const seconds = (preview ? 1 - fraction : fraction) * span;
+    const amount = Number(seconds.toFixed(2)).toString();
+    const caption = seconds === 0 ? 'NOW' : (preview ? '' : '−') + amount + 'S';
+    label(caption, WIDTH / 2 + 0.57, z - 0.13, caption.length > 3 ? 0.038 : 0.05);
+  }
+  label(preview ? 'OPENING PREVIEW' : 'PITCH HISTORY', 0, DEPTH / 2 + 0.92, 0.086);
+  const labelGeometry = new THREE.BufferGeometry();
+  labelGeometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  labelGeometry.setIndex(indices);
+  return labelGeometry;
+}
+
 function makeDeck() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 2048;
-  canvas.height = 1320;
-  const ctx = canvas.getContext('2d')!;
-  const X = (x: number) => (x / deckWidth + 0.5) * canvas.width;
-  const Z = (z: number) => (z / deckDepth + 0.5) * canvas.height;
-  ctx.fillStyle = '#101e32';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#467676';
-  ctx.strokeRect(15, 15, canvas.width - 30, canvas.height - 30);
-  ctx.lineWidth = 2;
-  ctx.fillStyle = '#a9d6c9';
-  ctx.textAlign = 'center';
-  ctx.font = '500 32px "IBM Plex Mono", monospace';
-  for (let i = 0; i < 12; i++) {
-    const x = X(WIDTH * ((i + 0.5) / 12 - 0.5));
-    const z = Z(DEPTH / 2);
-    ctx.fillRect(x - 1, z + 4, 2, 11);
-    ctx.fillText(keyNames[i], x, z + 52);
-  }
-  ctx.font = '500 24px "IBM Plex Mono", monospace';
-  ctx.textAlign = 'left';
-  for (let t = 0; t <= 8; t++) {
-    const x = X(WIDTH / 2);
-    const z = Z(DEPTH * (0.5 - t / 8));
-    ctx.fillRect(x + 3, z - 1, 13, 2);
-    if (t % 2 === 0) ctx.fillText(t === 0 ? 'NOW' : '−' + t + 's', x + 20, z + 7);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
-  const geometry = new THREE.PlaneGeometry(deckWidth, deckDepth).rotateX(-Math.PI / 2);
-  const deck = new THREE.Mesh(geometry, material);
-  deck.position.y = -0.39;
-  const baseGeometry = new THREE.BoxGeometry(deckWidth, 0.38, deckDepth);
-  const baseMaterial = new THREE.MeshBasicMaterial({ color: '#0c162a' });
-  const base = new THREE.Mesh(baseGeometry, baseMaterial);
-  base.position.y = -0.59;
+  const textMaterial = new THREE.MeshBasicMaterial({ color: '#b9e2e3', toneMapped: false });
+  const lettering = new THREE.Mesh(new THREE.BufferGeometry(), textMaterial);
+  lettering.position.y = -0.377;
+  const geometry = new THREE.BoxGeometry(deckWidth, 0.38, deckDepth);
+  const material = new THREE.MeshBasicMaterial({ color: '#18314a' });
+  const base = new THREE.Mesh(geometry, material);
+  base.position.y = -0.58;
   return {
-    deck,
-    base,
+    lettering, base,
+    setRange(preview: boolean, span: number) {
+      lettering.geometry.dispose();
+      lettering.geometry = makeDeckLettering(preview, span);
+    },
     dispose() {
-      texture.dispose();
+      lettering.geometry.dispose();
+      textMaterial.dispose();
       material.dispose();
       geometry.dispose();
-      baseMaterial.dispose();
-      baseGeometry.dispose();
     },
   };
 }
 
-function createTerrain(timeline: MftVisualTimeline, alignment: Alignment) {
+export function createMftLandscape(timeline: MftVisualTimeline, alignment: Alignment) {
   const group = new THREE.Group();
   const stride = COLUMNS + 1;
   const topCount = stride * (ROWS + 1);
@@ -168,11 +201,40 @@ function createTerrain(timeline: MftVisualTimeline, alignment: Alignment) {
   geometry.setAttribute('position', points);
   geometry.setAttribute('normal', normals);
   geometry.setAttribute('cut', new THREE.Float32BufferAttribute(cut, 1));
-  const material = new THREE.ShaderMaterial({ vertexShader, fragmentShader, side: THREE.DoubleSide });
+  // Bias the faces away from the independently drawn survey lines at the same vertices.
+  const material = new THREE.ShaderMaterial({
+    vertexShader, fragmentShader, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+  });
   const terrain = new THREE.Mesh(geometry, material);
   terrain.frustumCulled = false;
   const deck = makeDeck();
-  group.add(terrain, deck.deck, deck.base);
+  group.add(terrain, deck.lettering, deck.base);
+
+  // The pitch lanes and one-second sections share the exact relief vertices.
+  // They remain readable on the empty history at 0:00 and can show every
+  // measured ridge independently of the filled contour shader.
+  const gridIndices: number[] = [];
+  for (let pitch = 0; pitch < 12; pitch++) {
+    const c = (pitch + 0.5) * COLUMNS / 12;
+    for (let r = 0; r < ROWS; r++) gridIndices.push(index(r, c), index(r + 1, c));
+  }
+  for (let r = 0; r < ROWS; r += ROWS / 8) {
+    for (let c = 0; c < COLUMNS; c++) gridIndices.push(index(r, c), index(r, c + 1));
+  }
+  const gridGeometry = new THREE.BufferGeometry();
+  gridGeometry.setAttribute('position', points);
+  gridGeometry.setIndex(gridIndices);
+  const gridMaterial = new THREE.LineBasicMaterial({ color: '#72d9e7', transparent: true, opacity: 0.28, depthWrite: false });
+  const grid = new THREE.LineSegments(gridGeometry, gridMaterial);
+  grid.frustumCulled = false;
+  const frontGeometry = new THREE.BufferGeometry();
+  frontGeometry.setAttribute('position', points);
+  frontGeometry.setIndex(Array.from({ length: stride }, (_, c) => index(ROWS, c)));
+  const frontMaterial = new THREE.LineBasicMaterial({ color: '#ffcf87', toneMapped: false });
+  const front = new THREE.Line(frontGeometry, frontMaterial);
+  front.frustumCulled = false;
+  group.add(grid, front);
 
   // Three tiny seismograms along the left margin, in the same order as the band meter.
   const attackData = new THREE.Float32BufferAttribute(new Float32Array(ROWS * 3 * 6), 3).setUsage(
@@ -195,21 +257,39 @@ function createTerrain(timeline: MftVisualTimeline, alignment: Alignment) {
   group.add(lines);
   const heights = new Float32Array(topCount);
   const peaks = new Float32Array(12);
+  const openingSpan = Math.min(HISTORY_SECONDS, timeline.durationSeconds ?? HISTORY_SECONDS);
   let lastTick = -1;
+  let lastSpan = -1;
+  let lastPreview = false;
   return {
     group,
-    update(seconds: number) {
+    update(seconds: number, playing: boolean) {
       const tick = Math.floor((Number.isFinite(seconds) ? Math.max(0, seconds) : 0) * 30);
-      if (tick === lastTick) return;
+      const preview = seconds === 0 && !playing && openingSpan > 0;
+      if (tick === lastTick && preview === lastPreview) return;
       lastTick = tick;
       const time = tick / 30;
-      const bin = Math.floor(time * HZ);
-      // At most two new samples per video frame. Historical grid rows come from the
-      // sampler's bounded cache and are individually recoverable after a backward seek.
+      // Expand the live plot as history accumulates. At 0:01 a second of
+      // actual sound already fills the deck instead of occupying a tiny strip.
+      const liveSpan = time <= 1 ? 1 : time <= 2 ? 2 : time <= 4 ? 4 : HISTORY_SECONDS;
+      const span = preview ? openingSpan : liveSpan;
+      if (span !== lastSpan || preview !== lastPreview) {
+        deck.setRange(preview, span);
+        // In the opening overview the current playhead is at the beginning
+        // (far edge). Live mode ends at the present time on the near edge.
+        const cursor = frontGeometry.getIndex()!;
+        for (let c = 0; c <= COLUMNS; c++) cursor.setX(c, index(preview ? 0 : ROWS, c));
+        cursor.needsUpdate = true;
+        lastSpan = span;
+        lastPreview = preview;
+      }
+      const step = span / ROWS;
+      const bin = Math.floor(time / step);
       for (let r = 0; r <= ROWS; r++) {
-        const t = r === ROWS ? time : (bin - ROWS + r) / HZ;
+        const gridTime = preview ? r * step : (bin - ROWS + r) * step;
+        const t = r === ROWS && !preview ? time : gridTime;
         const row = timeline.sampleVisual(t, alignment);
-        const prev = timeline.sampleVisual((bin - ROWS + r - 1) / HZ, alignment);
+        const prev = timeline.sampleVisual(gridTime - step, alignment);
         let strongest = 0;
         for (let p = 0; p < 12; p++) {
           peaks[p] = 0.72 * row.chroma[p] + 0.28 * prev.chroma[p];
@@ -259,6 +339,10 @@ function createTerrain(timeline: MftVisualTimeline, alignment: Alignment) {
     dispose() {
       geometry.dispose();
       material.dispose();
+      gridGeometry.dispose();
+      gridMaterial.dispose();
+      frontGeometry.dispose();
+      frontMaterial.dispose();
       linesGeometry.dispose();
       linesMaterial.dispose();
       deck.dispose();
@@ -293,6 +377,7 @@ export default function MftLandscape({
   getTime,
   alignment,
   combined = false,
+  playing = false,
   children,
   showBackdrop = true,
 }: {
@@ -300,14 +385,15 @@ export default function MftLandscape({
   getTime: () => number;
   alignment: Alignment;
   combined?: boolean;
+  playing?: boolean;
   children?: ReactNode;
   showBackdrop?: boolean;
 }) {
-  const landscape = useMemo(() => createTerrain(timeline, alignment), [timeline, alignment]);
+  const landscape = useMemo(() => createMftLandscape(timeline, alignment), [timeline, alignment]);
   const aspect = useThree((state) => state.size.width / Math.max(1, state.size.height));
   const immersive = useXR((state) => !!state.session);
   useEffect(() => () => landscape.dispose(), [landscape]);
-  useFrame(() => landscape.update(getTime()));
+  useFrame(() => landscape.update(getTime(), playing));
   const fit = immersive ? 0.9 : THREE.MathUtils.clamp(aspect * 0.79, 0.22, 1.22);
   return (
     <>
@@ -315,7 +401,7 @@ export default function MftLandscape({
       <group scale={fit}>
         <group
           position={[0, combined ? 1.7 : -0.6, combined ? -1.2 : 0]}
-          rotation={[0.53, -0.19, -0.035]}
+          rotation={LANDSCAPE_ROTATION}
           scale={combined ? 0.79 : 1}
         >
           <primitive object={landscape.group} />

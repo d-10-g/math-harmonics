@@ -6,7 +6,7 @@ export type { Alignment } from './visualSignals';
 
 interface Recording {
   manifest: {
-    source: { sample_rate_hz: number; channels: number };
+    source: { sample_rate_hz: number; frame_count: number; channels: number };
     features: { kind: string; id: string }[];
     maps?: Record<string, unknown>;
   };
@@ -58,6 +58,7 @@ export async function openTimeline(files: File[], original?: File, options: { ve
   check();
   return {
     playbackFile: recording.playbackFile, source,
+    durationSeconds: source.frame_count / source.sample_rate_hz,
     sampleVisual: createVisualSampler({
       frameAt: seconds => recording.frameAt(seconds), sampleRate: source.sample_rate_hz, channels: source.channels,
       bands, attacks, chroma, acoustics, transitions,

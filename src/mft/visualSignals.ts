@@ -16,7 +16,25 @@ export interface MftVisualFrame {
   readonly eventPulse: number;
 }
 export interface MftVisualTimeline {
+  readonly durationSeconds?: number;
   sampleVisual(seconds: number, alignment: Alignment): MftVisualFrame;
+}
+
+// Give a newly opened recording a real, inspectable flight before the first
+// play. Choose a measured passage in the opening eight seconds. True silence
+// keeps the playhead at zero. The media transport never uses this preview time.
+export function openingFlightCue(timeline: MftVisualTimeline, alignment: Alignment): number {
+  const end = Math.min(8, timeline.durationSeconds ?? 8);
+  let cue = 0, strongest = 0;
+  for (let i = 1; i <= 24; i++) {
+    const time = end * i / 24;
+    const row = timeline.sampleVisual(time, alignment);
+    const energy = Math.max(...row.chroma) + 0.4 * Math.max(...row.attacks) + 0.2 * Math.max(...row.levels);
+    // Favor a passage with some audible history to draw behind its active pitches.
+    const strength = energy * Math.min(1, time / 3);
+    if (strength > strongest) { strongest = strength; cue = time; }
+  }
+  return cue;
 }
 
 export const chromaKinds = ['c', 'cs', 'd', 'ds', 'e', 'f', 'fs', 'g', 'gs', 'a', 'as', 'b']

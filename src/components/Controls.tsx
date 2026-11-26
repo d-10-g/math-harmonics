@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { compile } from 'mathjs';
 import type { PrismColorMode } from '../lib/urlState';
+import type { MftView } from '../mft/views';
 import type { PrismShape } from '../lib/prismTrail';
 import { cn } from '../lib/utils';
 import { ALPHABET_STEREO_MODES, type AlphabetSettings } from '../lib/alphabetSphere';
@@ -29,6 +30,7 @@ function webgpuCycleSliderValueToInterval(sliderValue: number) {
 }
 
 interface ControlsProps {
+  mftView?: MftView;
   selectedFormula: Formula;
   onUpdateFormula: (x: string, y: string, z: string) => void;
   selectedShader: ShaderPreset;
@@ -376,6 +378,7 @@ function AlphabetSlider({ label, hint, value, display, min, max, step, disabled,
 }
 
 export default function Controls({
+  mftView,
   selectedFormula,
   onUpdateFormula,
   selectedShader,
@@ -496,7 +499,7 @@ export default function Controls({
   // OBJ/GLB stages carry their own background + channel mappings; formula
   // and prism stages share the cosmos backdrop and mirror dome.
   const modelStage = noteSource === 'mesh' || noteSource === 'glb';
-  const webglStage = noteSource !== 'formula' || pageMode === 'letters';
+  const webglStage = !!mftView || noteSource !== 'formula' || pageMode === 'letters';
   const activeRenderer = webglStage ? 'webgl' : rendererMode;
   const [isArSupported, setIsArSupported] = useState<boolean | null>(null);
   const [isVrSupported, setIsVrSupported] = useState<boolean | null>(null);
@@ -859,8 +862,9 @@ export default function Controls({
             </div>
           </div>
 
-          {webglStage && <p className="text-[10px] text-white/45">Flights, models, and letters use WebGL with full XR support. Choose Formulas to use WebGPU.</p>}
+          {webglStage && <p className="text-[10px] text-white/45">{mftView ? 'Music folder scenes use WebGL on desktop and in XR.' : 'Flights, models, and letters use WebGL with full XR support. Choose Formulas to use WebGPU.'}</p>}
 
+          {(!mftView || mftView === 'flight') && <>
           <div className="space-y-4 rounded-lg border border-cyan-400/15 bg-cyan-400/[0.04] p-3">
               <div className="space-y-3 group">
                 <div className="flex justify-between items-center">
@@ -899,6 +903,7 @@ export default function Controls({
                 </div>
               </div>
 
+              {!mftView && <>
               <div className="space-y-2">
                 <div>
                   <div className="text-xs font-semibold text-white/80">Light Rig</div>
@@ -1086,6 +1091,7 @@ export default function Controls({
                   />
                 </div>
               </div>
+              </>}
             </div>
 
           <div className="h-[1px] bg-white/5" />
@@ -1130,11 +1136,13 @@ export default function Controls({
               )}
             />
           </div>
+          </>}
 
           {modelStage ? <div data-spatial-section="Model background">{modelBackgroundControls}</div> : <SceneBackdropControls
             showEnvironment={showEnvironment} onEnvironmentChange={setShowEnvironment}
             showStarfield={showStarfield} onStarfieldChange={setShowStarfield} />}
 
+          {!mftView && <>
           {/* 2D Line Width */}
           <div className="space-y-3 group">
             <div className="flex justify-between items-center">
@@ -1273,6 +1281,8 @@ export default function Controls({
           </div>
 
           <div className="h-[1px] bg-white/5" />
+
+          </>}
 
           {/* Auto-Pilot Controls */}
           <div className="h-[1px] bg-white/5" />
