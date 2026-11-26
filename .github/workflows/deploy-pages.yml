@@ -55,6 +55,8 @@ jobs:
       - run: npm run validate:layouts
       - run: npm run validate:models
       - run: npm run build
+      - name: Package the offline MFT Kit
+        run: git archive --format=zip --prefix=MFT-Kit/ --output=dist/MFT-Kit.zip HEAD:vendor/MFT-Kit
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
