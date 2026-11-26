@@ -1313,36 +1313,21 @@ export default function Controls({
 
               {audioSync && (
                 <>
-                  <div className="grid grid-cols-3 gap-2 rounded-lg border border-white/10 bg-black/30 p-1">
-                    <button
-                      onClick={() => setAudioSource('mic')}
-                      aria-pressed={audioSource === 'mic'}
-                      className={cn(
-                        "rounded-md px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] transition-colors",
-                        audioSource === 'mic' ? "bg-indigo-500/30 text-indigo-100" : "text-white/35 hover:bg-white/[0.08] hover:text-white/70"
-                      )}
-                      type="button"
-                    >
-                      Microphone
-                    </button>
-                    <button
-                      onClick={() => setAudioSource('midi')}
-                      aria-pressed={audioSource === 'midi'}
-                      className={cn(
-                        "rounded-md px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] transition-colors",
-                        audioSource === 'midi' ? "bg-fuchsia-500/25 text-fuchsia-100" : "text-white/35 hover:bg-white/[0.08] hover:text-white/70"
-                      )}
-                      type="button"
-                    >
-                      MIDI File
-                    </button>
-                    <button type="button" aria-pressed={audioSource === 'mft'} onClick={() => setAudioSource('mft')}
-                      className={cn("rounded-md px-2 py-1.5 text-[10px] font-bold uppercase",
-                        audioSource === 'mft' ? "bg-indigo-500/30 text-indigo-100" : "text-white/50")}>
-                      MFT timeline
-                    </button>
-                  </div>
+                  <label className="block min-w-0 text-xs text-indigo-200">Audio source
+                    <select aria-label="Audio source" value={audioSource}
+                      onChange={e => setAudioSource(e.target.value as typeof audioSource)}
+                      className="mt-1 block w-full min-w-0 rounded border border-indigo-400/30 bg-slate-900 p-2">
+                      <option value="mic">Microphone</option>
+                      <option value="midi">MIDI timeline</option>
+                      <option value="mft">Music folder timeline</option>
+                    </select>
+                  </label>
 
+                </>
+              )}
+              {timelineControls}
+              {audioSync && (
+                <>
                   {audioSource === 'midi' && (
                     <div className="space-y-2">
                       <select
@@ -1396,6 +1381,10 @@ export default function Controls({
                           {audioFileError}
                         </div>
                       )}
+                    </div>
+                  )}
+                  {(audioSource === 'midi' || (audioSource === 'mft' && midiName)) && (
+                    <div className="space-y-2">
                       <div className={cn("flex items-center justify-between group", noteSource === 'prism' && "hidden")}>
                         <div>
                           <div className="text-xs font-semibold text-white/80 group-hover:text-white transition-colors">Note Constellation</div>
@@ -1590,7 +1579,6 @@ export default function Controls({
                 </>
               )}
 
-              {timelineControls}
 
               {/* Always mounted so the ref survives source switches and the
                   window.harmonicsMidi.load() hook can set src immediately.

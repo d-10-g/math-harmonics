@@ -4,6 +4,14 @@ An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **
 
 **Live:** https://d-10-g.github.io/math-harmonics/
 
+## v2.24.0 — Folder-first audio and visual drivers
+
+In **Audio Sync**, select **MIDI timeline** or **Music folder timeline**, then **Choose music folder…**. Pick the folder containing your music and choose an audio file from the list. The local preview opens a native folder picker and runs the bundled kit on your computer. It verifies the sibling package or builds it beside the selected file. WAV uses `Song.mft`; imported formats use names such as `Song.m4a.mft`. A failed verification is reported so the existing package can be inspected.
+
+Once the package is ready, choose **MFT** for measured audio bands, **MIDI** for notes and beats, or **Both** for measured bands plus score-driven notes and beats on one playhead. A same-stem MIDI is selected automatically. Use **Companion MIDI** to pair a differently named score in the same folder. Driver changes preserve the play position.
+
+Run `npm run build` and `npm run preview` on localhost for on-demand extraction (Python 3.12+, macOS native picker or Linux with Zenity; compressed formats require macOS). Static hosting reads existing packages from a selected music folder. The shared desktop and VR menus expose the same file and driver choices.
+
 ## v2.23.0 — MFT audio timelines
 
 Choose **Audio Sync → MFT timeline**, select a local `.mft` directory, then press Play. For a WAV timeline, also select the original WAV. Timelines imported from MP3, M4A or AIFF carry the decoded playback WAV. The reader verifies the recording before enabling playback. **Strict causal** presents each measurement when its analysis window completes. **Perceptual center** aligns it to the sound that produced it. Seeking resamples the low, mid and high bands at the playhead. Enriched timelines can also show spectral centroid, low-band stereo width, harmonic shifts and acoustic events. The shared VR controls use the browser picker for local files.

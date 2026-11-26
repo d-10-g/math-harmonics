@@ -1,3 +1,4 @@
+import { mftLocalPlugin } from './scripts/mft-local.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
@@ -11,7 +12,7 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
     base: './',
-    plugins: [react(), tailwindcss(), {
+    plugins: [mftLocalPlugin(), react(), tailwindcss(), {
       name: 'release-version',
       transformIndexHtml(html) {
         return html.replace('<title>Harmonic.OS', `<title>Harmonic.OS v${pkg.version}`);

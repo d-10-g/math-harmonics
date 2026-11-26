@@ -1,4 +1,4 @@
-import { TimelineControls } from './mft/TimelineControls';
+import { TimelineControls, type Driver, type FolderScore } from './mft/TimelineControls';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -500,8 +500,12 @@ export default function App() {
     setPageMode('audio');
     try { localStorage.setItem(MODE_KEY, 'audio'); } catch { /* Non-fatal. */ }
     setAudioSync(true);
-    setAudioSource('midi');
-    if (!midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
+    if (!timelineActive || !visualScore) {
+      if (!timelineActive || !visualScore) {
+        setAudioSource('midi');
+        if (!midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
+      }
+    }
     setAutoCycleFormula(false);
     setAutoCycleShader(false);
     setNoteSource('prism');
@@ -531,8 +535,10 @@ export default function App() {
       setPageMode('audio');
       try { localStorage.setItem(MODE_KEY, 'audio'); } catch { /* Non-fatal. */ }
       setAudioSync(true);
-      setAudioSource('midi');
-      if (!midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
+      if (!timelineActive || !visualScore) {
+        setAudioSource('midi');
+        if (!midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
+      }
       setNoteSource('prism');
       setShow3D(true);
       setNoteMeshes(true);
@@ -595,7 +601,12 @@ export default function App() {
   });
   useEffect(()=>{try{localStorage.setItem('harmonics.modelChannels.v1',JSON.stringify(modelSettings));}catch{}},[modelSettings]);
   const modelKind:ModelKind=noteSource==='mesh'?'obj':'glb';
-  const modelChannels=useMemo(()=>midiInfo?.notes.length?[...new Set(midiInfo.notes.map(n=>n.channel))].sort((a,b)=>a-b):[0,1,2,3],[midiInfo]);
+  const timelineActive = audioSync && audioSource === 'mft';
+  const [folderDriver, setFolderDriver] = useState<Driver>('mft');
+  const [folderScore, setFolderScore] = useState<FolderScore | null>(null);
+  const visualScore = timelineActive ? (folderDriver === 'mft' ? null : folderScore) : midiInfo;
+  const useScoreScene = !timelineActive || !!visualScore;
+  const modelChannels=useMemo(()=>visualScore?.notes.length?[...new Set(visualScore.notes.map(n=>n.channel))].sort((a,b)=>a-b):[0,1,2,3],[visualScore]);
   const [modelBackground,setModelBackground]=useState<BackgroundChoice>('slate');
   const [hdri,setHdri]=useState<HdriFile|null>(null);
   const [backgroundError,setBackgroundError]=useState('');
@@ -610,7 +621,6 @@ export default function App() {
   const midiTransportLive = audioSync && audioSource === 'midi' && !!midiInfo;
   const timelineMediaRef = useRef<HTMLAudioElement>(null);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
-  const timelineActive = audioSync && audioSource === 'mft';
   useEffect(() => {
     if (timelineActive) midiAudioRef.current?.pause();
     else setTimelinePlaying(false);
@@ -905,8 +915,8 @@ export default function App() {
   // audio-reactive visual (bands, bloom pulse, beat cycling with quant)
   // works identically — but sample-accurate to the score.
   useEffect(() => {
-    if (!audioSync || audioSource !== 'midi' || !midiInfo) return;
-    const audio = midiAudioRef.current;
+    if (!audioSync || audioSource === 'mic' || !visualScore) return;
+    const audio = timelineActive ? timelineMediaRef.current : midiAudioRef.current;
     if (!audio) return;
 
     let raf = 0;
@@ -923,7 +933,7 @@ export default function App() {
     // piece exercises all three bands — a notation export that never dips
     // below MIDI 52 would otherwise leave the bass band (and everything it
     // drives: scale pulse, bloom pulse, key light) permanently dark.
-    const pitches = midiInfo.notes.map((n) => n.pitch).sort((a, b) => a - b);
+    const pitches = visualScore.notes.map((n) => n.pitch).sort((a, b) => a - b);
     const lowSplit = pitches[Math.floor(pitches.length / 3)] ?? 52;
     const highSplit = pitches[Math.floor((2 * pitches.length) / 3)] ?? 74;
     const minPitch = pitches[0] ?? 0;
@@ -943,7 +953,7 @@ export default function App() {
     // beyond the cap, extra pairs fold onto existing groups.
     const GROUP_CAP = 4;
     const pairCounts = new Map<string, number>();
-    for (const note of midiInfo.notes) {
+    for (const note of visualScore.notes) {
       const key = `${note.track}:${note.channel}`;
       pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
     }
@@ -957,7 +967,7 @@ export default function App() {
     // the score will play, capped per group by how often the pitch occurs.
     const LATTICE_CAP = 48;
     const pitchCounts = new Map<string, { group: number; pitch: number; count: number }>();
-    for (const note of midiInfo.notes) {
+    for (const note of visualScore.notes) {
       const group = groupByPair.get(`${note.track}:${note.channel}`) ?? 0;
       const key = `${group}:${note.pitch}`;
       const entry = pitchCounts.get(key);
@@ -977,8 +987,8 @@ export default function App() {
     // Controller stream (bend, mod wheel, dynamics, pedals, pan, aftertouch)
     // sampled per frame and published per instrument group; the sustain
     // pedal also lets released notes ring on, as it does on the instrument.
-    const sampler = new MidiControlSampler(midiInfo.controls ?? []);
-    const sustain = new SustainMap(midiInfo.controls ?? []);
+    const sampler = new MidiControlSampler(visualScore.controls ?? []);
+    const sustain = new SustainMap(visualScore.controls ?? []);
     const SUSTAIN_HOLD_MAX = 2.5;
     const groupChannel: number[] = [];
     for (const [key, group] of groupByPair) {
@@ -987,12 +997,15 @@ export default function App() {
 
     const step = () => {
       const t = audio.currentTime;
-      if (t < lastTime) {
+      const folderSeek = timelineActive && (lastTime < 0 || t < lastTime || t - lastTime > 0.5);
+      if (folderSeek || t < lastTime) {
         // Seek backwards: re-anchor both pointers.
-        beatIndex = midiInfo.beats.findIndex((b) => b >= t);
-        if (beatIndex < 0) beatIndex = midiInfo.beats.length;
-        noteIndex = midiInfo.notes.findIndex((n) => n.time >= t);
-        if (noteIndex < 0) noteIndex = midiInfo.notes.length;
+        beatIndex = visualScore.beats.findIndex((b) => b >= t);
+        if (beatIndex < 0) beatIndex = visualScore.beats.length;
+        noteIndex = visualScore.notes.findIndex((n) => folderSeek
+          ? sustain.holdUntil(n.channel, n.time + n.duration, SUSTAIN_HOLD_MAX) + RELEASE >= t
+          : n.time >= t);
+        if (noteIndex < 0) noteIndex = visualScore.notes.length;
         sounding = [];
       }
       lastTime = t;
@@ -1003,9 +1016,10 @@ export default function App() {
       mid *= 0.9;
       treble *= 0.9;
       notePulse *= 0.9;
-      while (noteIndex < midiInfo.notes.length && midiInfo.notes[noteIndex].time <= t) {
+      while (noteIndex < visualScore.notes.length && visualScore.notes[noteIndex].time <= t) {
         const id = noteIndex;
-        const note = midiInfo.notes[noteIndex++];
+        const note = visualScore.notes[noteIndex++];
+        if (folderSeek && sustain.holdUntil(note.channel, note.time + note.duration, SUSTAIN_HOLD_MAX) + RELEASE < t) continue;
         const energy = Math.min(1, note.velocity / 96);
         if (note.pitch < lowSplit) bass = Math.min(1.2, bass + energy * 0.9);
         else if (note.pitch <= highSplit) mid = Math.min(1.2, mid + energy * 0.7);
@@ -1028,7 +1042,7 @@ export default function App() {
       if (sounding.length > 12) sounding = sounding.slice(-12);
 
       if (!audio.paused) {
-        setAudioBands(Math.min(1, bass), Math.min(1, mid), Math.min(1, treble));
+        if (!timelineActive || folderDriver === 'midi') setAudioBands(Math.min(1, bass), Math.min(1, mid), Math.min(1, treble));
         setNoteSignals(melody, notePulse);
         setActiveNotes(sounding.map((n): ActiveNote => ({
           id: n.id,
@@ -1041,9 +1055,9 @@ export default function App() {
           channel: n.channel
         })));
 
-        while (beatIndex < midiInfo.beats.length && midiInfo.beats[beatIndex] <= t) {
-          const beatTime = midiInfo.beats[beatIndex++];
-          const nextBeat = midiInfo.beats[beatIndex];
+        while (beatIndex < visualScore.beats.length && visualScore.beats[beatIndex] <= t) {
+          const beatTime = visualScore.beats[beatIndex++];
+          const nextBeat = visualScore.beats[beatIndex];
           if (nextBeat !== undefined) setBpmInterval(Math.max(120, (nextBeat - beatTime) * 1000));
           markBeat();
 
@@ -1112,7 +1126,7 @@ export default function App() {
       setNoteLattice([]);
       resetNoteGroupControls();
     };
-  }, [audioSync, audioSource, midiInfo]);
+  }, [audioSync, audioSource, visualScore, timelineActive, folderDriver]);
 
   // Audio Reactivity & Quantization Logic
   useEffect(() => {
@@ -1897,13 +1911,13 @@ export default function App() {
             ) : (
               <GraphView
                 noteLayout={noteLayout}
-                midi={timelineActive ? null : midiInfo}
+                midi={visualScore}
                 alphabet={pageMode === 'letters' ? alphabet : undefined}
                 setAlphabetTour={(on) => setAlphabet({ tour: on })}
-                modelScene={!timelineActive && (noteSource === 'mesh' || noteSource === 'glb') ? <ModelScene midi={midiInfo} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
+                modelScene={useScoreScene && (noteSource === 'mesh' || noteSource === 'glb') ? <ModelScene midi={visualScore} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
                 formula={selectedFormula}
                 shader={selectedShader}
-                noteMeshes={noteMeshes && audioSync && audioSource === 'midi' && !!midiInfo}
+                noteMeshes={noteMeshes && audioSync && audioSource !== 'mic' && !!visualScore}
                 midiActive={midiTransportLive || timelineActive}
                 midiName={timelineActive ? 'MFT timeline' : midiInfo?.name ?? null}
                 musicPlaying={transportShowsPause}
@@ -1922,7 +1936,7 @@ export default function App() {
                 setNoteMeshesEnabled={setNoteMeshes}
                 xrHaptics={xrHaptics}
                 setXrHaptics={setXrHaptics}
-                noteSource={timelineActive ? 'formula' : noteSource}
+                noteSource={useScoreScene ? noteSource : 'formula'}
                 setNoteSource={setNoteSource}
                 meshUseMtl={meshUseMtl}
                 setMeshUseMtl={setMeshUseMtl}
@@ -2003,7 +2017,7 @@ export default function App() {
                 🔇 Playing muted · tap anywhere for sound
               </button>
             )}
-            {pageMode !== 'letters' && !timelineActive && (noteSource === 'mesh' || noteSource === 'glb') && <div data-spatial-menu="Model status"><PlaybackStatus midi={midiInfo} getMusicTime={getMusicTime}/></div>}
+            {pageMode !== 'letters' && useScoreScene && (noteSource === 'mesh' || noteSource === 'glb') && <div data-spatial-menu="Model status"><PlaybackStatus midi={visualScore} getMusicTime={getMusicTime}/></div>}
           </div>
 
           {/* Footer: one compact row so it survives short windows. A live
@@ -2089,11 +2103,11 @@ export default function App() {
           setAudioSync={setAudioSync}
           audioSource={audioSource}
           setAudioSource={setAudioSource}
-          midiName={midiInfo ? (() => {
-            const channels = [...new Set(midiInfo.notes.map((n) => n.channel))];
-            const instruments = channels.slice(0, 4).map((ch) => gmInstrumentName(ch, midiInfo.programs[ch]));
+          midiName={visualScore ? (() => {
+            const channels = [...new Set(visualScore.notes.map((n) => n.channel))];
+            const instruments = channels.slice(0, 4).map((ch) => gmInstrumentName(ch, visualScore.programs[ch]));
             const summary = channels.length > 1 ? ` · ${[...new Set(instruments)].join(' / ')}` : '';
-            return `${midiInfo.name} · ${midiInfo.notes.length} notes · ${midiInfo.bpm} BPM${summary}`;
+            return `${visualScore.name} · ${visualScore.notes.length} notes · ${visualScore.bpm} BPM${summary}`;
           })() : null}
           noteMeshes={noteMeshes}
           setNoteMeshes={setNoteMeshes}
@@ -2124,7 +2138,7 @@ export default function App() {
           setPrismSlice={setPrismSlice}
           prismPerChannel={prismPerChannel}
           setPrismPerChannel={setPrismPerChannel}
-          prismFlightControls={<PrismFlightControls value={prismFlight} onChange={changePrismFlight} onLook={applyPrismLook} onShowcase={applyFlightShowcase} meshLibrary={MESH_LIBRARY} perChannel={prismPerChannel} midiChannels={modelChannels} materialProfile={webgpuMaterial} midi={midiInfo} getMusicTime={getMusicTime} />}
+          prismFlightControls={<PrismFlightControls value={prismFlight} onChange={changePrismFlight} onLook={applyPrismLook} onShowcase={applyFlightShowcase} meshLibrary={MESH_LIBRARY} perChannel={prismPerChannel} midiChannels={modelChannels} materialProfile={webgpuMaterial} midi={visualScore} getMusicTime={getMusicTime} />}
           collapsed={controlsCollapsed}
           onCollapse={() => setControlsCollapsed(true)}
           pageMode={pageMode}
@@ -2132,7 +2146,9 @@ export default function App() {
           setAlphabet={setAlphabet}
           midiLibrary={MIDI_LIBRARY.map(({ id, name }) => ({ id, name }))}
           onSelectLibrary={loadLibraryEntry}
-          timelineControls={<TimelineControls enabled={timelineActive} mediaRef={timelineMediaRef} onPlayback={playing => {
+          timelineControls={<TimelineControls enabled={timelineActive} visible={audioSync && audioSource !== 'mic'}
+            driver={folderDriver} onDriver={setFolderDriver} onScore={setFolderScore}
+            onSelect={() => setAudioSource('mft')} mediaRef={timelineMediaRef} onPlayback={playing => {
             setTimelinePlaying(playing);
             if (timelineActive) setIsPlaying(playing);
           }} />}
