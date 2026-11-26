@@ -1,20 +1,39 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { setAudioBands, clearAudioBands } from '../lib/clock';
 import { parseMidi, type ParsedMidi } from '../lib/midi';
-import type { MusicFolder } from './folder';
-import type { Alignment, openTimeline } from './recording';
+import { browserFolder, chooseMusicFolder, supportsDirectoryPicker, type MusicFolder } from './folder';
+import type { Alignment } from './recording';
 
-type Timeline = Awaited<ReturnType<typeof openTimeline>>;
+type Timeline = Awaited<ReturnType<MusicFolder['prepare']>>;
 export type Driver = 'midi' | 'mft' | 'both';
 export type FolderScore = ParsedMidi & { name: string };
-const local = ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
 const field = 'block w-full min-w-0 rounded border border-indigo-400/30 bg-slate-900 p-2';
-export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver, onScore, onSelect, onPlayback }: {
+function PackageDownload({ download }: { download: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return <>
+    <button type="button" data-spatial-browser className={field} disabled={busy} onClick={async () => {
+      setBusy(true);
+      setError('');
+      try {
+        await download();
+      } catch (error) {
+        setError(error instanceof Error ? error.message : String(error));
+      } finally {
+        setBusy(false);
+      }
+    }}>{busy ? 'Preparing ZIP…' : 'Download .mft package'}</button>
+    {error && <div role="alert">{error}</div>}
+  </>;
+}
+
+export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver, onScore, onSelect, onRecording, onPlayback }: {
   enabled: boolean; visible: boolean;
   mediaRef: RefObject<HTMLAudioElement>;
   driver: Driver; onDriver: (driver: Driver) => void;
   onScore: (score: FolderScore | null) => void;
   onSelect: () => void;
+  onRecording: (name: string | null) => void;
   onPlayback: (playing: boolean) => void;
 }) {
   const [folder, setFolder] = useState<MusicFolder>();
@@ -25,42 +44,62 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
   const [timeline, setTimeline] = useState<Timeline>();
   const [alignment, setAlignment] = useState<Alignment>('causal');
   const [status, setStatus] = useState('');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [measurement, setMeasurement] = useState('');
   const [choosing, setChoosing] = useState(false);
+  const [pickerError, setPickerError] = useState('');
+  const pickerAttempt = useRef(0);
+  const hasDirectoryPicker = supportsDirectoryPicker();
   const [retry, setRetry] = useState(0);
   const [failed, setFailed] = useState(false);
   const choose = (selection: MusicFolder) => {
+    setPickerError('');
     setFolder(selection);
     setName('');
     setScoreName('');
     onDriver('mft');
     setFailed(false);
-    setStatus(selection.tracks.length ? '' : 'No supported audio files in this folder.');
+    setStatus(selection.tracks.length ? '' : 'No WAV, MP3, M4A or AIFF files at the top level. Choose the folder containing your recordings.');
   };
   useEffect(() => {
+    onRecording(null);
     if (!name || !folder) return;
-    let active = true;
+    const request = new AbortController();
     const media = mediaRef.current;
-    let url: string;
+    let url: string | undefined;
     setFailed(false);
-    setStatus('Checking or building the MFT package for ' + name + '…');
-    void folder.prepare(name).then(result => {
-      if (!active) return;
+    setElapsedSeconds(0);
+    const started = performance.now();
+    const timer = window.setInterval(() => setElapsedSeconds(Math.floor((performance.now() - started) / 1000)), 1000);
+    const report = (message: string) => {
+      if (!request.signal.aborted) setStatus(message);
+    };
+    report('Checking the timeline for ' + name + '…');
+    void folder.prepare(name, report, request.signal).then(result => {
+      if (request.signal.aborted) return;
       url = URL.createObjectURL(result.playbackFile);
       media.src = url;
       setTimeline(result);
-      setStatus('MFT ready · ' + result.source.sample_rate_hz + ' Hz · ' + (result.source.channels === 2 ? 'stereo' : 'mono'));
-    }).catch(error => { if (active) { setStatus(error.message); setFailed(true); } });
+      onRecording(name);
+      const channels = result.source.channels === 2 ? 'stereo' : 'mono';
+      report(result.packageStatus + ' · ' + result.source.sample_rate_hz + ' Hz · ' + channels);
+    }).catch(error => {
+      if (!request.signal.aborted) {
+        report(error instanceof Error ? error.message : String(error));
+        setFailed(true);
+      }
+    }).finally(() => window.clearInterval(timer));
     return () => {
-      active = false;
-      setTimeline(undefined);
-      setMeasurement('');
+      window.clearInterval(timer);
+      request.abort();
       media.pause();
       media.removeAttribute('src');
       media.load();
       if (url) URL.revokeObjectURL(url);
+      setTimeline(undefined);
+      setMeasurement('');
     };
-  }, [name, folder, mediaRef, retry]);
+  }, [name, folder, mediaRef, retry, onRecording]);
   useEffect(() => {
     let active = true;
     setScoreReady(false);
@@ -102,20 +141,45 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
   }, [timeline, alignment, mediaRef, enabled, driver]);
 
   return <div hidden={!visible} className="min-w-0 space-y-2 text-xs text-indigo-100" data-spatial-section="Music folder">
-    {local ? <button className={field} disabled={choosing} data-spatial-browser onClick={async () => {
-      setChoosing(true);
-      try {
-        const selection = await (await import('./folder')).chooseLocalFolder();
-        if (selection) choose(selection);
-      } catch (error) { setStatus(String(error.message)); }
-      finally { setChoosing(false); }
-    }}>{choosing ? 'Choosing folder…' : 'Choose music folder…'}</button> :
-      <label className={field}>Choose music folder…
-        <input className="hidden" type="file" multiple {...{webkitdirectory:''}} onChange={async e => {
-          const files = Array.from(e.target.files ?? []); e.target.value = '';
-          if (files.length) choose((await import('./folder')).browserFolder(files));
+    {hasDirectoryPicker &&
+      <button type="button" data-spatial-browser className={field + ' cursor-pointer hover:bg-indigo-900'}
+        disabled={choosing} onClick={async () => {
+          const attempt = ++pickerAttempt.current;
+          setChoosing(true);
+          setPickerError('');
+          try {
+            const selection = await chooseMusicFolder();
+            if (attempt === pickerAttempt.current && selection) choose(selection);
+          } catch (error) {
+            if (attempt === pickerAttempt.current && error?.name !== 'AbortError') {
+              setPickerError('Folder access failed. Try “Browse with file chooser” below. ' +
+                (error instanceof Error ? error.message : String(error)));
+            }
+          } finally {
+            if (attempt === pickerAttempt.current) setChoosing(false);
+          }
+        }}>
+        {choosing ? 'Choosing folder…' : 'Choose music folder…'}
+      </button>}
+    <label className={'relative block cursor-pointer rounded-md px-2 py-2 text-center focus-within:ring-2 focus-within:ring-indigo-400 ' +
+      (hasDirectoryPicker ? 'text-indigo-200 underline' : 'border border-indigo-400/30 bg-slate-900')}>
+      {hasDirectoryPicker ? 'Browse with file chooser' : 'Choose music folder…'}
+      <input type="file" multiple {...{ webkitdirectory: '' }} aria-label={hasDirectoryPicker ? 'Browse with file chooser' : 'Choose music folder'}
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        onChange={e => {
+          const files = Array.from(e.currentTarget.files ?? []);
+          e.currentTarget.value = '';
+          if (!files.length) return;
+          pickerAttempt.current++;
+          setChoosing(false);
+          try {
+            choose(browserFolder(files));
+          } catch (error) {
+            setPickerError(error instanceof Error ? error.message : String(error));
+          }
         }} />
-      </label>}
+    </label>
+    {pickerError && <div role="alert" className="break-words text-amber-200">{pickerError}</div>}
     {folder && <label className="block">Audio in {folder.name}
       <select className={field} value={name} aria-label="Audio file" onChange={e => {
         const selected = e.target.value;
@@ -145,13 +209,23 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
           <option value="both" disabled={!scoreReady}>Both · MFT bands + MIDI notes</option>
         </select>
       </label>
+      {!folder.scores.length && <p className="text-indigo-200/80">Add a .mid or .midi file to this folder and reopen it to enable MIDI and Both.</p>}
       {scoreError && <div role="alert">{scoreError}</div>}
     </>}
     {timeline && enabled && <select aria-label="Timeline alignment" className="w-full bg-slate-900" value={alignment}
       onChange={e => setAlignment(e.target.value as Alignment)}>
       <option value="causal">Strict causal</option><option value="visual">Perceptual center</option>
     </select>}
-    <div role="status" className="break-words">{status}</div>
+    <div role={failed ? 'alert' : 'status'} className="break-words">{status}</div>
+    {name && !timeline && !failed && <div className="flex items-center justify-between gap-2">
+      <span className="tabular-nums">{elapsedSeconds}s elapsed</span>
+      <button type="button" className="rounded border border-white/25 px-3 py-1" onClick={() => {
+        setName('');
+        setScoreName('');
+        setStatus('Preparation canceled. Select an audio file to continue.');
+      }}>Cancel</button>
+    </div>}
+    {timeline?.downloadPackage && enabled && <PackageDownload key={name} download={timeline.downloadPackage} />}
     {failed && <button type="button" className={field} onClick={()=>setRetry(n=>n+1)}>Retry package check</button>}
     <div data-spatial-status>{measurement}</div>
     <audio hidden={!enabled || !timeline} controls ref={mediaRef} aria-label="Timeline audio" className="w-full min-w-0"

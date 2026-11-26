@@ -227,7 +227,12 @@ export function loadSharedState(): SharedState {
     // Corrupt storage is ignored; defaults apply.
   }
 
-  const hash = typeof location !== 'undefined' ? location.hash.replace(/^#/, '') : '';
+  if (typeof location === 'undefined') return stored;
+  // Older direct links paired ?mode=audio with an explicit source in the query.
+  const querySource = oneOf(new URLSearchParams(location.search).get('asrc') ?? undefined,
+    ['mic', 'midi', 'mft'] as const);
+  if (querySource) stored.audioSource = querySource;
+  const hash = location.hash.replace(/^#/, '');
   if (!hash) return stored;
   const fromHash = parseParams(new URLSearchParams(hash));
   return { ...stored, ...Object.fromEntries(Object.entries(fromHash).filter(([, v]) => v !== undefined)) };

@@ -664,10 +664,10 @@ export default function Controls({
       "min-h-[520px] lg:col-span-2 xl:col-span-1 xl:min-h-0 flex flex-col gap-6 overflow-y-auto pr-1 h-full custom-scrollbar text-[#e0e0e0] pb-4",
       collapsed && "hidden"
     )}>
-      <div className="sticky top-0 z-10 -mb-5 flex justify-end">
+      <div className="pointer-events-none sticky top-0 z-10 -mb-5 flex justify-end">
         <button
           onClick={onCollapse}
-          className="h-7 w-7 rounded-md border border-white/10 bg-[#101018]/90 text-[12px] text-white/45 backdrop-blur transition-colors hover:bg-white/10 hover:text-white"
+          className="pointer-events-auto h-7 w-7 rounded-md border border-white/10 bg-[#101018]/90 text-[12px] text-white/45 backdrop-blur transition-colors hover:bg-white/10 hover:text-white"
           data-spatial-skip title="Collapse this panel"
           type="button"
         >

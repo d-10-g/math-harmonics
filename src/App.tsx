@@ -620,7 +620,10 @@ export default function App() {
   const [audioPlaying, setAudioPlaying] = useState(false);
   const midiTransportLive = audioSync && audioSource === 'midi' && !!midiInfo;
   const timelineMediaRef = useRef<HTMLAudioElement>(null);
+  const [timelinePlayError, setTimelinePlayError] = useState('');
+  const [timelineRecording, setTimelineRecording] = useState<string | null>(null);
   const [timelinePlaying, setTimelinePlaying] = useState(false);
+  useEffect(() => setTimelinePlayError(''), [timelineRecording, timelineActive]);
   useEffect(() => {
     if (timelineActive) midiAudioRef.current?.pause();
     else setTimelinePlaying(false);
@@ -630,7 +633,9 @@ export default function App() {
     if (timelineActive) {
       const media = timelineMediaRef.current;
       if (media?.src) {
-        if (media.paused) void media.play().catch(() => {});
+        if (media.paused) void media.play().catch(error => {
+          if (error.name !== 'AbortError') setTimelinePlayError('Playback failed. ' + error.message);
+        });
         else media.pause();
       }
       return;
@@ -1918,8 +1923,8 @@ export default function App() {
                 formula={selectedFormula}
                 shader={selectedShader}
                 noteMeshes={noteMeshes && audioSync && audioSource !== 'mic' && !!visualScore}
-                midiActive={midiTransportLive || timelineActive}
-                midiName={timelineActive ? 'MFT timeline' : midiInfo?.name ?? null}
+                midiActive={midiTransportLive || (timelineActive && !!timelineRecording)}
+                midiName={timelineActive ? timelineRecording : midiInfo?.name ?? null}
                 musicPlaying={transportShowsPause}
                 onToggleMusic={toggleTransport}
                 onSeekMusic={seekMusicBy}
@@ -2024,7 +2029,10 @@ export default function App() {
               MIDI session gets the music transport; otherwise the phase
               transport as before. */}
           <div data-spatial-menu="Transport" className="px-4 py-3 bg-[#0a0a0a]/80 border-t border-white/10 backdrop-blur-md shrink-0">
-            {midiTransportLive || timelineActive ? (
+            {timelineActive && timelinePlayError && <div role="alert" className="text-xs text-amber-200">{timelinePlayError}</div>}
+            {timelineActive && !timelineRecording ? (
+              <span className="text-xs text-indigo-200/80">Choose a recording in Audio Sync to enable playback.</span>
+            ) : midiTransportLive || timelineActive ? (
               <MusicTransport audioRef={timelineActive ? timelineMediaRef : midiAudioRef} onToggle={toggleTransport} playing={transportShowsPause} />
             ) : (
               <>
@@ -2147,9 +2155,10 @@ export default function App() {
           midiLibrary={MIDI_LIBRARY.map(({ id, name }) => ({ id, name }))}
           onSelectLibrary={loadLibraryEntry}
           timelineControls={<TimelineControls enabled={timelineActive} visible={audioSync && audioSource !== 'mic'}
-            driver={folderDriver} onDriver={setFolderDriver} onScore={setFolderScore}
+            driver={folderDriver} onDriver={setFolderDriver} onScore={setFolderScore} onRecording={setTimelineRecording}
             onSelect={() => setAudioSource('mft')} mediaRef={timelineMediaRef} onPlayback={playing => {
             setTimelinePlaying(playing);
+            if (playing) setTimelinePlayError('');
             if (timelineActive) setIsPlaying(playing);
           }} />}
           audioFileError={audioFileError}

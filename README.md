@@ -4,6 +4,12 @@ An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **
 
 **Live:** https://d-10-g.github.io/math-harmonics/
 
+## v2.24.1 — Browser-owned music folder selection
+
+**Audio Sync → Music folder timeline → Choose music folder…** opens the browser’s directory picker. Select the folder containing the recordings, then choose an audio file. Existing packages are verified before playback. On localhost, the portable extractor can build a missing package from the selected audio and the browser can save it beside the recording when write access is granted. The status identifies whether the package was reused, saved, or built for this session.
+
+**Browse with file chooser** uses a standard directory input when the preferred picker is unavailable or blocked. Read-only selection supports local extraction and playback for the session. **Download .mft package** saves a ZIP you can extract beside the original for reuse. The local builder accepts the HTTP/2 requests sent by browsers on HTTPS. MIDI, MFT and Both continue to share one playhead. The original direct link with `?mode=audio&asrc=mft` now opens the folder source on a fresh visit.
+
 ## v2.24.0 — Folder-first audio and visual drivers
 
 In **Audio Sync**, select **MIDI timeline** or **Music folder timeline**, then **Choose music folder…**. Pick the folder containing your music and choose an audio file from the list. The local preview opens a native folder picker and runs the bundled kit on your computer. It verifies the sibling package or builds it beside the selected file. WAV uses `Song.mft`; imported formats use names such as `Song.m4a.mft`. A failed verification is reported so the existing package can be inspected.

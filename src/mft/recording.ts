@@ -14,22 +14,39 @@ interface Recording {
   playbackFile: File;
   frameAt(seconds: number): number;
   loadTrack(id: string): Promise<Track>;
+  readMap(role: string): Promise<unknown>;
   loadAcoustics(): Promise<Track>;
   loadTransitions(): Promise<Track & { latestEvent(frame: number, alignment: Alignment): { type: string } | null }>;
 }
-export async function openTimeline(files: File[], original?: File) {
+export async function openTimeline(files: File[], original?: File, options: { verifyAll?: boolean; signal?: AbortSignal } = {}) {
+  const check = () => options.signal?.throwIfAborted();
+  check();
   const kit = (globalThis as typeof globalThis & {
     MFT: { Recording: { open(files: File[], original?: File): Promise<Recording> } };
   }).MFT;
   const recording = await kit.Recording.open(files, original);
   const { features, maps, source } = recording.manifest;
+  check();
+  const used = new Set<string>();
   const bands = await Promise.all(['band_low', 'band_mid', 'band_high'].map(kind => {
     const descriptor = features.find(feature => feature.kind === kind);
     if (!descriptor) throw new Error('Missing timeline track: ' + kind);
+    used.add(descriptor.id);
     return recording.loadTrack(descriptor.id);
   }));
   const acoustics = maps?.acoustics ? await recording.loadAcoustics() : null;
   const transitions = maps?.transitions ? await recording.loadTransitions() : null;
+  if (options.verifyAll) {
+    for (const descriptor of features) {
+      check();
+      if (!used.has(descriptor.id)) await recording.loadTrack(descriptor.id);
+    }
+    for (const role of Object.keys(maps ?? {})) {
+      check();
+      if (role !== 'acoustics' && role !== 'transitions') await recording.readMap(role);
+    }
+  }
+  check();
   return {
     playbackFile: recording.playbackFile, source,
     sample(seconds: number, alignment: Alignment) {

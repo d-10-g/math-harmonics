@@ -31,6 +31,11 @@ const state: Required<SharedState> = {
   },
   alphabet: { stereo: 'mono', baseline: 0.28, relief: 0.88, collimation: 0.86, pointSize: 2.6, tour: true, rings: true },
 };
+window.history.replaceState({}, '', '/?mode=audio&asrc=mft');
+assert.equal(loadSharedState().audioSource, 'mft', 'Folder links select the folder timeline on arrival');
+window.history.replaceState({}, '', '/?mode=audio&asrc=mft#asrc=mic');
+assert.equal(loadSharedState().audioSource, 'mic', 'An explicit shared selection takes precedence');
+window.history.replaceState({}, '', '/');
 persistSharedState(state);
 const roundTrip = loadSharedState();
 assert.deepEqual(roundTrip, state, 'Every shared control survives save/reload');
