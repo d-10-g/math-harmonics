@@ -15,6 +15,24 @@ type Scene = {
 };
 
 export const FLIGHT_SCENES: Record<FlightShowcase, Scene> = {
+  'lumen-tide': {
+    channels: {
+      0: { kind: 'shape', shape: 'rosette', material: 'spectrum' },
+      1: { kind: 'obj', asset: 'Thaidrop.obj', material: 'opal-glass' },
+      2: { kind: 'glb', asset: 'Kira_model.glb', material: 'pearl', movement: 'Kira_12_Both_ears_swivel' },
+      3: { kind: 'shape', shape: 'shell', material: 'dichroic' },
+    },
+    lighting: 'prism', finish: 'spectrum', spread: 0.8, memory: 15, bloom: 0.35, color: 'full',
+  },
+  'coral-spiral': {
+    channels: {
+      0: { kind: 'shape', shape: 'shell', material: 'solar-gold' },
+      1: { kind: 'obj', asset: 'Twistytorus.obj', material: 'pearl' },
+      2: { kind: 'glb', asset: 'Ernie_model.glb', material: 'oil-slick', movement: '28_Tail_ripple' },
+      3: { kind: 'shape', shape: 'rosette', material: 'ruby' },
+    },
+    lighting: 'sunset', finish: 'glass', spread: 1, memory: 20, bloom: 0.25, color: 'chroma',
+  },
   supernova: {
     channels: {
       0: { kind: 'shape', shape: 'crystal', material: 'gold' },

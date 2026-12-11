@@ -52,4 +52,4 @@ for (const [id, profile] of [['petrol-nebula', 'oil-slick'], ['mermaid-lagoon', 
     `${id} shows its new optical material on both a shape and an animated rig`);
   assert(scene.bloom <= 0.3, 'Material showcases preserve reflected detail');
 }
-console.log('PASS: all sixteen showcase scenes use valid catalog assets/clips/materials, bounded optical settings, three source types, distinct looks, independent settings, and spatial FX.');
+console.log('PASS: all eighteen showcase scenes use valid catalog assets/clips/materials, bounded optical settings, three source types, distinct looks, independent settings, and spatial FX.');

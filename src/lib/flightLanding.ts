@@ -13,12 +13,12 @@ export function flightShowcaseState(id: FlightShowcase) {
   } satisfies SharedState;
 }
 
-/** A recording opens in Prism Bloom, a MIDI score in Cosmic Jelly. Both share edits. */
+/** A common opening for scores and recordings. Saved preferences always win. */
 export function flightLandingState(saved: SharedState): SharedState {
   return {
-    ...flightShowcaseState(saved.audioSource === 'mft' ? 'prism-bloom' : 'cosmic-jelly'),
+    ...flightShowcaseState('lumen-tide'),
     rendererMode: 'webgl', show3D: true, showWireframe: false, autoStyle: false,
-    webgpuLighting: 1.15, showEnvironment: true, showStarfield: false, postFX: true,
+    webgpuLighting: 1.15, showEnvironment: true, sky: saved.showEnvironment === undefined ? 'polar' : 'classic', showStarfield: saved.showEnvironment === undefined && saved.prismEffects === undefined, postFX: true,
     audioSource: 'midi', noteMeshes: true, noteSource: 'prism', noteFxAmount: 2, noteFxMode: 'both', noteSpread: 5,
     prismCameraFollow: true, prismCameraStyle: 'balanced', prismCameraEnergy: 1, prismCastStyle: 'ripple',
     ...saved,

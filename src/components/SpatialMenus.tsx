@@ -2,30 +2,14 @@ import { useEffect, useState } from "react";
 import { useXR } from "@react-three/xr";
 import { Container, Text } from "@react-three/uikit";
 import {
-  readSpatialMenus,
+  readSpatialMenus, menuLabel,
+  orderSpatialMenus, searchSpatialMenus,
   setMenuValue,
   stepMenuValue,
   type MenuItem,
   type MenuSection,
 } from "../lib/spatialMenu";
 
-// The bundled MSDF font has limited symbol coverage; keep decorative DOM
-// glyphs from turning into missing-glyph boxes in headset labels.
-function menuLabel(label: string) {
-  return label
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[·—–]/g, " - ")
-    .replace(/[←‹◀⏴]/g, "<")
-    .replace(/[→▶⏵]/g, ">")
-    .replace(/[＋]/g, "+")
-    .replace(/[−]/g, "-")
-    .replace(/[×]/g, "x")
-    .replace(/[✓]/g, "[selected] ")
-    .replace(/[★]/g, "*")
-    .replace(/[♪✦]/g, "")
-    .trim();
-}
 export function MenuButton({
   label,
   onPress,
@@ -39,26 +23,26 @@ export function MenuButton({
 }) {
   return (
     <Container
-      height={38}
+      height={42}
       flexGrow={1}
       borderRadius={7}
       paddingX={9}
       alignItems="center"
       justifyContent="center"
-      backgroundColor={disabled ? "#111522" : active ? "#4f46e5" : "#202840"}
+      backgroundColor={disabled ? "#111522" : active ? "#116e6b" : "#202840"}
       hover={{ backgroundColor: disabled ? "#111522" : "#394365" }}
       onPointerDown={(event: any) => {
         event.stopPropagation();
         if (!disabled) onPress();
       }}
     >
-      <Text fontSize={12} color={disabled ? "#62677c" : "#f4f6ff"}>
+      <Text fontSize={14} color={disabled ? "#62677c" : "#f4f6ff"}>
         {menuLabel(label)}
       </Text>
     </Container>
   );
 }
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 5;
 const keyboards = [
   "1234567890",
   "qwertyuiop",
@@ -165,9 +149,14 @@ function Editor({
     </Container>
   );
 }
-function Choices({ item, close }: { item: MenuItem; close: () => void }) {
+function Choices({ item, close, query }: { item: MenuItem; close: () => void; query: string }) {
+  const clean = (s: string) => menuLabel(s).toLowerCase();
+  const [filter, setFilter] = useState(() =>
+    query && item.options.some(o => clean(o.label).includes(clean(query))) ? query : "");
+  const [searching, setSearching] = useState(false);
+  const options = filter ? item.options.filter(o => clean(o.label).includes(clean(filter))) : item.options;
   const [page, setPage] = useState(
-    Math.max(
+    filter ? 0 : Math.max(
       0,
       Math.floor(
         item.options.findIndex((option) => option.value === item.value) /
@@ -175,12 +164,17 @@ function Choices({ item, close }: { item: MenuItem; close: () => void }) {
       ),
     ),
   );
+  if (searching) return <Editor label={item.label} initialValue={filter}
+    apply={value => { setFilter(value.trim()); setPage(0); }} close={() => setSearching(false)} />;
   return (
     <Container flexDirection="column" gap={6}>
-      <Text fontSize={13} color="#c7d2fe">
-        {item.label}
-      </Text>
-      {item.options
+      <Text fontSize={13} color="#c7d2fe">{menuLabel(item.label)}</Text>
+      {(item.options.length > PAGE_SIZE || filter) && <Container flexDirection="row" gap={5}>
+        <MenuButton label={filter ? "Find: " + filter.slice(0, 24) : "Find a choice"} onPress={() => setSearching(true)} />
+        {filter && <MenuButton label="Show all" onPress={() => { setFilter(""); setPage(0); }} />}
+      </Container>}
+      {!options.length && <Text fontSize={13} color="#bbc4e4">No matches</Text>}
+      {options
         .slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
         .map((option, index) => (
           <MenuButton
@@ -194,7 +188,7 @@ function Choices({ item, close }: { item: MenuItem; close: () => void }) {
             }}
           />
         ))}
-      <Pager page={page} count={item.options.length} setPage={setPage} />
+      {options.length > PAGE_SIZE && <Pager page={page} count={options.length} setPage={setPage} />}
       <MenuButton label="Back" onPress={close} />
     </Container>
   );
@@ -239,7 +233,7 @@ export default function SpatialMenus() {
   useEffect(() => {
     let fingerprint = "";
     const refresh = () => {
-      const next = readSpatialMenus(document);
+      const next = orderSpatialMenus(readSpatialMenus(document));
       const signature = JSON.stringify(next, (key, value) =>
         key === "element" ? undefined : value,
       );
@@ -253,11 +247,12 @@ export default function SpatialMenus() {
     return () => window.clearInterval(timer);
   }, []);
   const section = sections.find((candidate) => candidate.id === sectionId);
-  const items =
-    section?.items.filter((item) =>
-      `${item.label} ${item.value}`.toLowerCase().includes(query.toLowerCase()),
-    ) ?? [];
-  const count = section ? items.length : sections.length;
+  const searchingAll = !section && query.length > 0;
+  const items = query ? searchSpatialMenus(section ? [section] : sections, query) : section?.items ?? [];
+  const quick = sections.filter(entry => ["Controls · Scenes", "Controls · Flight FX", "Controls · Backdrop",
+    "Controls · Music folder"].includes(entry.label));
+  const otherMenus = sections.filter(entry => !quick.includes(entry));
+  const count = section || searchingAll ? items.length : otherMenus.length;
   const safePage = Math.min(
     page,
     Math.max(0, Math.ceil(count / PAGE_SIZE) - 1),
@@ -282,7 +277,7 @@ export default function SpatialMenus() {
     );
   if (editing)
     return editing.kind === "select" ? (
-      <Choices item={editing} close={() => setEditing(null)} />
+      <Choices query={query} item={editing} close={() => setEditing(null)} />
     ) : (
       <Editor
         label={editing.label}
@@ -319,27 +314,27 @@ export default function SpatialMenus() {
   };
   return (
     <Container flexDirection="column" gap={7}>
-      {section && (
-        <MenuButton
-          label={`‹ ALL MENUS · ${section.label}`}
-          onPress={() => changeSection(null)}
-        />
+      {!section && !searchingAll && quick.length > 0 && (
+        <Container flexDirection="row" gap={5}>
+          {quick.map(entry => <MenuButton key={entry.id} label={entry.label.replace('Controls · ', '')}
+            active onPress={() => changeSection(entry.id)} />)}
+        </Container>
       )}
-      {section && (
-        <MenuButton
-          label={
-            query ? `SEARCH: ${query} · ${count} matches` : "Search this menu"
-          }
-          onPress={() => setSearching(true)}
-        />
-      )}
-      {!section
-        ? sections
+      <Container flexDirection="row" gap={6}>
+        {(section || searchingAll) && <MenuButton label="< All menus" onPress={() => changeSection(null)} />}
+        <MenuButton label={query ? `Find: ${query.slice(0,24)} (${count})` : section ? "Find in menu" : "Search all controls and presets"}
+          onPress={() => setSearching(true)} />
+        {!!query && <MenuButton label="Clear" onPress={() => { setQuery(""); setPage(0); }} />}
+      </Container>
+      {section && <Text fontSize={14} color="#99f5e3">{menuLabel(section.label)}</Text>}
+      {!count && (section || searchingAll) && <Text fontSize={13} color="#bcc5e5">No matches. Try a shorter name.</Text>}
+      {!section && !searchingAll
+        ? otherMenus
             .slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
             .map((entry) => (
               <MenuButton
                 key={entry.id}
-                label={entry.label}
+                label={entry.label.replace('Controls · ', '')}
                 onPress={() => changeSection(entry.id)}
               />
             ))
@@ -352,8 +347,11 @@ export default function SpatialMenus() {
                     <Text
                       fontSize={11}
                       color="#bbc4e4"
-                    >{`${item.label} · ${item.value}`}</Text>
+                    >{menuLabel(`${item.label} · ${item.value}`)}</Text>
                     <Container flexDirection="row" gap={6}>
+                      {(item.max - item.min) / item.step >= 40 && <MenuButton
+                        label="-10 steps" disabled={item.disabled || +item.value <= item.min}
+                        onPress={() => stepMenuValue(item, -10)} />}
                       <MenuButton
                         label="−"
                         disabled={item.disabled || +item.value <= item.min}
@@ -369,6 +367,9 @@ export default function SpatialMenus() {
                         disabled={item.disabled || +item.value >= item.max}
                         onPress={() => stepMenuValue(item, 1)}
                       />
+                      {(item.max - item.min) / item.step >= 40 && <MenuButton
+                        label="+10 steps" disabled={item.disabled || +item.value >= item.max}
+                        onPress={() => stepMenuValue(item, 10)} />}
                     </Container>
                   </Container>
                 );
@@ -377,7 +378,7 @@ export default function SpatialMenus() {
                 return (
                   <Container key={item.id} flexDirection="column" gap={5}>
                     <Text fontSize={12} color="#bbc4e4">
-                      {item.value}
+                      {menuLabel(item.value)}
                     </Text>
                     <Container flexDirection="row" gap={5}>
                       <MenuButton
@@ -455,7 +456,7 @@ export default function SpatialMenus() {
           Browser actions leave immersive mode. Enter VR again when finished.
         </Text>
       )}
-      <Pager page={safePage} count={count} setPage={setPage} />
+      {count > PAGE_SIZE && <Pager page={safePage} count={count} setPage={setPage} />}
       {!!section?.messages.length && (
         <Container
           maxHeight={120}
@@ -465,14 +466,14 @@ export default function SpatialMenus() {
         >
           {section.messages.map((message, index) => (
             <Text key={index} fontSize={11} color="#fbbf24">
-              {message}
+              {menuLabel(message)}
             </Text>
           ))}
         </Container>
       )}
       {notice && (
         <Text fontSize={11} color="#fbbf24">
-          {notice}
+          {menuLabel(notice)}
         </Text>
       )}
     </Container>

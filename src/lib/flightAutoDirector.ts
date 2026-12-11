@@ -30,8 +30,8 @@ export type FlightAutoSample = Readonly<{
   blend: number;
 }>;
 
-const QUIET: readonly FlightShowcase[] = ['aurora-dream', 'bubble-ballet', 'crystal-galaxy', 'prism-bloom', 'mermaid-lagoon'];
-const FLOWING: readonly FlightShowcase[] = ['mobius-dream', 'quantum-garden', 'cosmic-jelly', 'clockwork-nebula', 'petrol-nebula'];
+const QUIET: readonly FlightShowcase[] = ['aurora-dream', 'bubble-ballet', 'crystal-galaxy', 'prism-bloom', 'mermaid-lagoon', 'coral-spiral'];
+const FLOWING: readonly FlightShowcase[] = ['mobius-dream', 'quantum-garden', 'cosmic-jelly', 'clockwork-nebula', 'petrol-nebula', 'lumen-tide'];
 const INTENSE: readonly FlightShowcase[] = ['electric-tempest', 'supernova', 'neon-highway', 'stargate', 'event-horizon', 'solar-forge'];
 
 /** Precompute a complete performance once per score. Section boundaries prefer
@@ -102,7 +102,7 @@ export function createFlightAutoPlan(score: Pick<FlightScore, 'notes' | 'beats' 
     const time = boundaries[i], end = boundaries[i + 1] ?? duration;
     const phrase = stats(time, end);
     const family = phrase.energy < 0.5 ? QUIET : phrase.energy < 0.68 ? FLOWING : INTENSE;
-    let scene: FlightShowcase = i === 0 ? 'cosmic-jelly'
+    let scene: FlightShowcase = i === 0 ? 'lumen-tide'
       : family[(i + Math.round(phrase.pitch / 7) + Math.round(phrase.count / 13)) % family.length];
     if (i > 0) {
       const seed = family.indexOf(scene);

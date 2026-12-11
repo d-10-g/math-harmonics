@@ -23,11 +23,26 @@ const originalPositions = Array.from(sourceGeometry.getAttribute('position').arr
 let sourceGeometryDisposals = 0;
 sourceGeometry.addEventListener('dispose', () => sourceGeometryDisposals++);
 
-for (const shape of ['spectrum', 'sphere', 'crystal', 'torus', 'knot', 'mesh'] as const) {
+for (const shape of ['spectrum', 'sphere', 'crystal', 'torus', 'knot', 'rosette', 'shell', 'mesh'] as const) {
   for (const material of ['spectrum', 'gold', 'dichroic'] as const) {
     const actor = createStaticFlightActor({ shape, geometry: sourceGeometry, material, wireframe: false, colorMode: 'chroma', sliceWidth: 0.2 });
     const mesh = actor.root.children[0] as THREE.InstancedMesh;
     const geometry = mesh.geometry;
+    if (shape === 'shell' || shape === 'rosette') {
+      const normal = geometry.getAttribute('normal');
+      for (let i = 0; i < normal.count; i++) {
+        assert.ok(Math.abs(Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)) - 1) < 1e-5);
+      }
+      // Every triangle edge, including the wrap seam, belongs to two faces.
+      const edges = new Map<string, number>();
+      const tri = geometry.index!.array;
+      for (let i = 0; i < tri.length; i++) {
+        const a = tri[i], b = tri[i % 3 === 2 ? i - 2 : i + 1];
+        const edge = Math.min(a, b) + '-' + Math.max(a, b);
+        edges.set(edge, (edges.get(edge) ?? 0) + 1);
+      }
+      assert.ok(edges.size && [...edges.values()].every(count => count === 2));
+    }
     assert.notEqual(geometry, sourceGeometry, 'Static draws own their normalized geometry and instance attributes');
     assert.equal(actor.vertexCount, geometry.getAttribute('position').count);
     geometry.computeBoundingBox();

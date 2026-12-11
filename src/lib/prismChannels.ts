@@ -3,7 +3,7 @@ import { PHYSICAL_MATERIAL_PROFILES } from './materials';
 import { MODEL_ASSETS, type ModelAsset } from './modelChannels';
 import type { PrismFinish } from './prismTrail';
 
-export type PrismStaticShape = 'spectrum' | 'sphere' | 'crystal' | 'torus' | 'knot';
+export type PrismStaticShape = 'spectrum' | 'sphere' | 'crystal' | 'torus' | 'knot' | 'rosette' | 'shell';
 export type PrismChannelKind = 'glb' | 'obj' | 'shape';
 export type PrismChannelMaterial = 'auto' | 'original' | 'spectrum' | WebGPUMaterialProfile;
 export type PrismChannelChoice = {
@@ -24,6 +24,7 @@ export const PRISM_GLB_ASSETS: readonly ModelAsset[] = MODEL_ASSETS.filter(asset
 export const PRISM_OBJ_ASSETS: readonly ModelAsset[] = MODEL_ASSETS.filter(asset => asset.kind === 'obj');
 export const PRISM_STATIC_SHAPES: ReadonlyArray<readonly [PrismStaticShape, string]> = [
   ['spectrum', 'Prism fan'], ['sphere', 'Sphere'], ['crystal', 'Crystal'], ['torus', 'Torus'], ['knot', 'Knot'],
+  ['rosette', 'Silk rosette'], ['shell', 'Spiral shell'],
 ];
 export const PRISM_MATERIAL_LABELS: Record<PhysicalMaterial, string> = {
   plasma: 'Plasma', 'liquid-metal': 'Liquid metal', pearl: 'Pearl', glass: 'Glass', velvet: 'Velvet',

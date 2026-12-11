@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { DEFAULT_CHANNEL_CONTROLS, MidiControlSampler, SustainMap } from './midi';
 import type { FlightScore } from './flightScore';
 
-export type PrismShape = 'spectrum' | 'sphere' | 'crystal' | 'torus' | 'knot' | 'mesh' | 'glb' | 'mixed';
+export type PrismShape = 'spectrum' | 'sphere' | 'crystal' | 'torus' | 'knot' | 'rosette' | 'shell' | 'mesh' | 'glb' | 'mixed';
 export type PrismFinish = 'spectrum' | 'ornament' | 'glass';
-export const PRISM_SHAPES: readonly PrismShape[] = ['spectrum', 'sphere', 'crystal', 'torus', 'knot', 'mesh', 'glb', 'mixed'];
+export const PRISM_SHAPES: readonly PrismShape[] = ['spectrum', 'sphere', 'crystal', 'torus', 'knot', 'rosette', 'shell', 'mesh', 'glb', 'mixed'];
 export const PRISM_FINISHES: readonly PrismFinish[] = ['spectrum', 'ornament', 'glass'];
 export const PRISM_SPEED = 3.5;
 const Z = new THREE.Vector3(0, 0, 1);

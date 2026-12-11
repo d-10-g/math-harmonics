@@ -1,3 +1,4 @@
+import HarmonicWeave from './HarmonicWeave';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -124,7 +125,7 @@ export default function PrismStage({ score, getMusicTime, noteSpread, colorMode 
     uniforms.uPrismFx.value = clock.noteFxMode === 'off' ? 0 : Math.min(3, clock.noteFxAmount) / 2;
   }, -0.5);
   if (!data) return null;
-  return <group ref={framingRef}><group ref={stageRef} rotation={[0.3, 0, 0]} scale={1.15 * data.fit}>
+  return <><group ref={framingRef}><group ref={stageRef} rotation={[0.3, 0, 0]} scale={1.15 * data.fit}>
     <group ref={trailRef}>
       {(effects.bursts > 0 || effects.shockwaves > 0 || effects.lasers > 0 || effects.tracers > 0) && <FlightFireworks data={data} getMusicTime={getMusicTime} settings={effects} />}
       {(effects.auroras > 0 || effects.constellations > 0 || effects.gyroscopes > 0) && <FlightSculptures data={data} getMusicTime={getMusicTime} settings={effects} />}
@@ -135,5 +136,8 @@ export default function PrismStage({ score, getMusicTime, noteSpread, colorMode 
         trailLength={trailLength} effects={effects} onStatus={onStatus} colorMode={colorMode} sliceWidth={sliceWidth} transitionStyle={castStyle} />
         : shape === 'mixed' ? <MixedFlight data={data} getMusicTime={getMusicTime} channelMap={channelMap ?? {}} materialProfile={materialProfile} finish={finish} showWireframe={showWireframe} trailLength={trailLength} effects={effects} onStatus={onStatus} colorMode={colorMode} sliceWidth={sliceWidth} /> : shape === 'glb' ? <AnimatedGlbFlight data={data} getMusicTime={getMusicTime} channelMap={channelMap ?? {}} materialProfile={materialProfile} finish={finish} showWireframe={showWireframe} trailLength={trailLength} effects={effects} onStatus={onStatus} /> : mesh && <primitive object={mesh.instances} dispose={null} />}
     </group>
-  </group><FlightCameraDirector enabled={autoDirector || cameraFollow} style={cameraStyle} energy={cameraEnergy} data={data} trailRef={trailRef} stageRef={stageRef} framingRef={framingRef} getMusicTime={getMusicTime} effects={effects} manualUntilRef={manualUntilRef} /></group>;
+  </group><FlightCameraDirector enabled={autoDirector || cameraFollow} style={cameraStyle} energy={cameraEnergy} data={data} trailRef={trailRef} stageRef={stageRef} framingRef={framingRef} getMusicTime={getMusicTime} effects={effects} manualUntilRef={manualUntilRef} /></group>
+    {effects.weave > 0 && score && <HarmonicWeave score={score} data={data} gain={effects.weave}
+      rose={effects.motion === 'rose' ? effects.motionAmount : 0} getMusicTime={getMusicTime} />}
+  </>;
 }

@@ -22,7 +22,7 @@ export const FLIGHT_AUTO_OBJ_ASSETS = Object.freeze([
 const GLASS_OBJECTS = ['Blob.obj', 'Thaidrop.obj', 'Dish.obj', 'Torus.obj', 'Atom.obj', 'Teapot.obj'];
 const METAL_OBJECTS = ['Gear.obj', 'Star.obj', 'Icosahedron.obj', 'Dodecahedron.obj', 'Twistytorus.obj', 'Teapot.obj'];
 const SPECTRAL_OBJECTS = ['Wireicosahedron.obj', 'Stellateddodecahedron.obj', 'Star.obj', 'Atom.obj', 'Cuboctahedron.obj', 'Twistytorus.obj'];
-const SHAPES: readonly PrismStaticShape[] = ['sphere', 'crystal', 'torus', 'knot', 'spectrum'];
+const SHAPES: readonly PrismStaticShape[] = ['sphere', 'crystal', 'torus', 'knot', 'rosette', 'shell', 'spectrum'];
 const PALETTES: Record<'glass' | 'ornament' | 'spectrum', readonly Physical[]> = {
   glass: ['opal-glass', 'dichroic', 'stained-glass', 'ice', 'ruby', 'jade', 'glass', 'pearl', 'hologram', 'oil-slick', 'gold', 'ornament', 'chrome', 'plasma', 'neon', 'liquid-metal', 'copper', 'solar-gold', 'ceramic', 'velvet', 'obsidian', 'carbon', 'xray'],
   ornament: ['solar-gold', 'ornament', 'gold', 'oil-slick', 'chrome', 'copper', 'pearl', 'liquid-metal', 'ruby', 'obsidian', 'dichroic', 'stained-glass', 'plasma', 'jade', 'ceramic', 'opal-glass', 'hologram', 'glass', 'neon', 'ice', 'velvet', 'carbon', 'xray'],

@@ -71,6 +71,7 @@ export interface ShaderPreset {
   id: string;
   name: string;
   fragmentShader: string;
+  opaque?: boolean;
   category?: ShaderCategory;
   description: string;
 }
@@ -1476,6 +1477,17 @@ const SELF_MODIFYING_FORMULAS: Formula[] = [
 
 // True f(p, q, t) surfaces — rendered as (p, q) grid meshes, not curves.
 const PARAMETRIC_SURFACE_FORMULAS: Formula[] = [
+  {
+    id: "surf-lotus",
+    name: "Tidal Lotus",
+    category: "Parametric surfaces",
+    parametric: true,
+    x: "(2.65 + 0.74*cos(6*p - t + 0.6*sin(q)) + 0.84*cos(q)) * cos(p + 0.17*sin(q + t))",
+    y: "(2.65 + 0.74*cos(6*p - t + 0.6*sin(q)) + 0.84*cos(q)) * sin(p + 0.17*sin(q + t))",
+    z: "0.8*sin(q) + 0.65*sin(6*p - t) + 0.4*cos(3*p + q + t)",
+    speedHint: 0.4,
+    description: "Six folded petals turn through one another as the tide changes."
+  },
   {
     id: "surf-01",
     name: "Torus Pulse",

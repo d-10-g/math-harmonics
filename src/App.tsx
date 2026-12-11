@@ -1,3 +1,7 @@
+import { AudioLines, Orbit, Type, Maximize, Link2, Check, Camera, CircleHelp, Library, PanelRight, ChevronLeft, ChevronRight, Aperture } from 'lucide-react';
+import type { StudioTab } from './components/StudioNav';
+import MusicTransport from './components/MusicTransport';
+import type { Sky } from './lib/skies';
 import { TimelineControls, type Driver, type FolderScore, type StageRecording } from './mft/TimelineControls';
 /**
  * @license
@@ -26,7 +30,7 @@ import GraphView from './components/GraphView';
 import Controls from './components/Controls';
 import PrismFlightControls, { type PrismFlightSettings, type PrismLook } from './components/PrismFlightControls';
 import ErrorBoundary from './components/ErrorBoundary';
-import { normalizeFlightEffects, type FlightShowcase } from './lib/flightEffects';
+import { FLIGHT_SHOWCASES, normalizeFlightEffects, type FlightShowcase } from './lib/flightEffects';
 import { normalizeFlightCameraStyle, normalizeFlightCameraEnergy } from './lib/flightCameraStyles';
 import { normalizeFlightCastStyle } from './lib/flightAutoCastSettings';
 import { flightLandingState, flightShowcaseState } from './lib/flightLanding';
@@ -104,6 +108,7 @@ const xrStore = createXRStore({
   // One-tap "Enter VR" offer from the browser chrome where supported
   // (Quest browser); harmlessly ignored elsewhere.
   offerSession: 'immersive-vr',
+  emulate: typeof location !== 'undefined' && new URLSearchParams(location.search).has('emulateXR'),
   domOverlay: false,
   frameRate: isVisionProSafari() ? 'mid' : 'high',
   frameBufferScaling: (maxFramebufferScale: number) => isVisionProSafari() ? Math.min(1, maxFramebufferScale) : maxFramebufferScale,
@@ -189,22 +194,11 @@ function TimeScrubber({ onScrub }: { onScrub: () => void }) {
   );
 }
 
-function FooterStats() {
-  const clock = useClockSnapshot(2);
-  return <div>{clock.fps.toFixed(0)} fps / {clock.frameMs.toFixed(1)} ms</div>;
-}
-
-function FooterVerts() {
-  const clock = useClockSnapshot(2);
-  const verts = clock.verts >= 1000 ? `${(clock.verts / 1000).toFixed(1)}K` : `${clock.verts}`;
-  return <span>Verts: {verts}</span>;
-}
-
 // Read once at module load: URL hash > localStorage > defaults.
 const initialShared = loadSharedState();
 
 // The explicit sonata demo remains available; ordinary audio landings use
-// Mars + Cosmic Jelly, with saved preferences and share links taking priority.
+// Mars + Lumen Tide, with saved preferences and share links taking priority.
 const DEMO_MIDI_URL = './demo/martina-sonata.mid';
 const DEMO_AUDIO_URL = './demo/martina-sonata.mp3';
 
@@ -270,54 +264,8 @@ export type MyCombo = {
 };
 const MY_COMBOS_KEY = 'harmonics.mycombos.v1';
 
-// Compact music transport for MIDI sessions: play/pause, seek, time.
-function MusicTransport({ audioRef, onToggle, playing }: {
-  audioRef: React.RefObject<HTMLMediaElement | null>;
-  onToggle: () => void;
-  playing: boolean;
-}) {
-  const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const audio = audioRef.current;
-      if (audio) {
-        setTime(audio.currentTime);
-        setDuration(Number.isFinite(audio.duration) ? audio.duration : 0);
-      }
-    }, 250);
-    return () => window.clearInterval(id);
-  }, [audioRef]);
-  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-  return (
-    <div className="w-full flex items-center gap-3">
-      <button
-        onClick={onToggle}
-        aria-label={playing ? 'Pause music' : 'Play music'}
-        className="h-8 w-8 shrink-0 rounded-full border border-fuchsia-400/40 bg-fuchsia-600/25 hover:bg-fuchsia-600/45 text-[13px] transition-colors"
-      >
-        {playing ? '⏸' : '▶'}
-      </button>
-      <span className="w-10 shrink-0 text-right text-[10px] font-mono text-white/50">{fmt(time)}</span>
-      <input
-        type="range"
-        min={0}
-        max={duration || 1}
-        step={0.1}
-        value={Math.min(time, duration || 1)}
-        onChange={(e) => {
-          const audio = audioRef.current;
-          if (audio) audio.currentTime = parseFloat(e.target.value);
-        }}
-        aria-label="Seek music"
-        className="flex-1 accent-fuchsia-500"
-      />
-      <span className="w-10 shrink-0 text-[10px] font-mono text-white/50">{fmt(duration)}</span>
-    </div>
-  );
-}
-
-if (AUDIO_LANDING) Object.assign(initialShared, flightLandingState(initialShared));
+// Keep the music stage ready even when the first visit starts in Silent.
+Object.assign(initialShared, flightLandingState(initialShared));
 
 // Favorites live in the Sidebar's localStorage set as `formula-<id>` /
 // `shader-<id>` keys; cycling reads them fresh each step so stars toggled
@@ -389,6 +337,7 @@ export default function App() {
   const autoPilotShuffleRef = useRef(autoPilotShuffle);
   useEffect(() => { autoPilotShuffleRef.current = autoPilotShuffle; }, [autoPilotShuffle]);
   const [showEnvironment, setShowEnvironment] = useState(initialShared.showEnvironment ?? true);
+  const [sky, setSky] = useState<Sky>(initialShared.sky ?? 'classic');
   const [showStarfield, setShowStarfield] = useState(initialShared.showStarfield ?? false);
   const [lineWidth, setLineWidth] = useState(initialShared.lineWidth ?? 0.14);
   const [postFX, setPostFX] = useState(initialShared.postFX ?? true);
@@ -409,7 +358,7 @@ export default function App() {
   const [audioSync, setAudioSync] = useState(AUDIO_LANDING);
   const audioSyncRef = useRef(audioSync);
   useEffect(() => { audioSyncRef.current = audioSync; }, [audioSync]);
-  const [audioSource, setAudioSource] = useState<'mic' | 'midi' | 'mft'>(initialShared.audioSource ?? (AUDIO_LANDING ? 'midi' : 'mic'));
+  const [audioSource, setAudioSource] = useState<'mic' | 'midi' | 'mft'>(initialShared.audioSource ?? 'midi');
   // Constellation is the default MIDI experience; the gate below keeps it
   // inert until a MIDI session is actually live, so mic users see no change.
   const [noteMeshes, setNoteMeshes] = useState(initialShared.noteMeshes ?? true);
@@ -421,7 +370,15 @@ export default function App() {
   useEffect(() => { setNoteSpread(noteSpread); }, [noteSpread]);
   const [pageMode, setPageMode] = useState<PageMode>(INITIAL_MODE ?? 'audio');
   const pageModeRef = useRef(pageMode);
-  useEffect(() => { pageModeRef.current = pageMode; }, [pageMode]);
+  useEffect(() => {
+    pageModeRef.current = pageMode;
+    // An explicit landing link must follow subsequent mode switches on reload.
+    const url = new URL(location.href);
+    if (url.searchParams.has('mode') && url.searchParams.get('mode') !== pageMode) {
+      url.searchParams.set('mode', pageMode);
+      try { history.replaceState(null, '', url); } catch { /* Embedded browser. */ }
+    }
+  }, [pageMode]);
   // Alphabet Sphere settings (the Letters page), shared through the URL hash
   // like everything else.
   const [alphabet, setAlphabetState] = useState<AlphabetSettings>(() => ({ ...DEFAULT_ALPHABET_SETTINGS, ...initialShared.alphabet }));
@@ -432,10 +389,15 @@ export default function App() {
     requestAlphabetLetter(alphabetStatus.getState().index + direction);
     setAlphabetState((prev) => (prev.tour ? { ...prev, tour: false } : prev));
   };
-  // The formula library leads the silent studio; the audio page keeps it
-  // tucked away (the edge chevron can still peek).
-  const [sidebarCollapsed, setSidebarCollapsed] = useState((INITIAL_MODE ?? 'audio') !== 'silent');
+  // The formula library leads the silent studio.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState((INITIAL_MODE ?? 'audio') !== 'silent' || window.matchMedia('(max-width: 1080px)').matches);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
+  const [studioTab, setStudioTab] = useState<StudioTab>(initialShared.audioSource === 'mft' ? 'music' : 'scenes');
+  const openMusic = () => {
+    if (pageMode === 'letters') selectMode('audio');
+    setControlsCollapsed(false);
+    setStudioTab('music');
+  };
   // Beat haptics buzz once per quarter note — annoying during music, so
   // off unless the MUSIC tab toggle turns them on.
   const [xrHaptics, setXrHaptics] = useState(false);
@@ -637,7 +599,10 @@ export default function App() {
   const [timelinePlaying, setTimelinePlaying] = useState(false);
   const [timelineAtStart, setTimelineAtStart] = useState(true);
   const flightActive = acousticScene && mftView === 'flight';
-  const sceneNoteSource = flightActive ? 'prism' : useScoreScene ? noteSource : 'formula';
+  // The formula and microphone studios have no flight score. Preserve the
+  // chosen audio cast while routing these views to an editable formula.
+  const sceneNoteSource = flightActive ? 'prism'
+    : pageMode === 'silent' || !audioSync || audioSource === 'mic' || !useScoreScene ? 'formula' : noteSource;
   const changeFolderDriver = (next: Driver) => {
     // Moving from measured flight to the companion score changes the events on this stage.
     if (flightActive && next === 'midi') {
@@ -672,9 +637,9 @@ export default function App() {
     : null;
   useEffect(() => setTimelinePlayError(''), [timelineRecording, timelineActive]);
   useEffect(() => {
-    if (timelineActive) midiAudioRef.current?.pause();
-    else setTimelinePlaying(false);
-  }, [timelineActive]);
+    if (timelineActive || audioSource === 'mic' || !audioSync) midiAudioRef.current?.pause();
+    if (!timelineActive) setTimelinePlaying(false);
+  }, [timelineActive, audioSource, audioSync]);
   const transportShowsPause = timelineActive ? timelinePlaying : midiTransportLive ? audioPlaying : isPlaying;
   const toggleTransport = () => {
     if (timelineActive) {
@@ -737,37 +702,16 @@ export default function App() {
     };
   }, []);
 
-  // Landing autoplay. Browsers only allow sound without a gesture when the
-  // site has earned it (Chrome's media engagement score does that for a
-  // regular visitor). Try the real thing first; if it is refused, play MUTED
-  // so the scene runs from the first frame, and unmute on the first tap or
-  // key anywhere on the page.
-  const [autoplayMuted, setAutoplayMuted] = useState(false);
-  const autoStartPlayback = (audio: HTMLVideoElement) => {
-    audio.muted = false;
-    audio.play().then(() => setAutoplayMuted(false)).catch(() => {
+  // When the browser blocks audible autoplay, keep a moving preview.
+  // Only an explicit sound control should turn that preview up.
+  const autoStartPlayback = async (audio: HTMLVideoElement) => {
+    try { await audio.play(); }
+    catch (error) {
+      if (!(error instanceof DOMException) || error.name !== 'NotAllowedError' || !audio.paused) return;
       audio.muted = true;
-      audio.play().then(() => setAutoplayMuted(true)).catch(() => {
-        audio.muted = false; // even muted playback refused: the transport starts it
-      });
-    });
+      try { await audio.play(); } catch { audio.muted = false; }
+    }
   };
-  const unmuteAutoplay = () => {
-    const audio = midiAudioRef.current;
-    if (audio) audio.muted = false;
-    setAutoplayMuted(false);
-  };
-  useEffect(() => {
-    if (!autoplayMuted) return;
-    const options = { capture: true } as const;
-    window.addEventListener('pointerdown', unmuteAutoplay, options);
-    window.addEventListener('keydown', unmuteAutoplay, options);
-    return () => {
-      window.removeEventListener('pointerdown', unmuteAutoplay, options);
-      window.removeEventListener('keydown', unmuteAutoplay, options);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoplayMuted]);
 
   // Landing on the audio or letters page acts as if the AUDIO pill and the
   // transport's play button had both been pressed: stage the default piece
@@ -1451,12 +1395,11 @@ export default function App() {
     if (combo.lineWidth !== undefined) setLineWidth(combo.lineWidth);
   };
 
-  // Mode switching applies each page's tuned defaults. The audio defaults
-  // mirror the owner's field-tested setup: constellation on, Note FX at
-  // 200%, 1/11x phase drift, new formula every 8th beat from favorites,
-  // backdrop off.
+  // Mode changes leave the chosen music source, cast and environment intact.
   const selectMode = (mode: PageMode, options?: { loadDefault?: boolean }) => {
+    if (mode === pageMode) return;
     setPageMode(mode);
+    setStudioTab(mode === 'silent' ? 'editor' : mode === 'letters' ? 'letters' : audioSource === 'mft' ? 'music' : 'scenes');
     try {
       localStorage.setItem(MODE_KEY, mode);
     } catch {
@@ -1464,8 +1407,10 @@ export default function App() {
     }
     if (mode === 'silent') {
       setAudioSync(false);
+      timelineMediaRef.current?.pause();
       midiAudioRef.current?.pause(); // the silent studio is actually silent
-      setSidebarCollapsed(false); // the formula library is the studio's centerpiece
+      setSidebarCollapsed(window.matchMedia('(max-width: 1080px)').matches);
+      setIsPlaying(true);
       return;
     }
     if (mode === 'letters') {
@@ -1475,17 +1420,7 @@ export default function App() {
     }
     setSidebarCollapsed(true);
     setAudioSync(true);
-    setAudioSource('midi');
-    setNoteMeshes(true);
-    setNoteFxAmount(2);
-    setNoteFxMode('both');
-    setNoteSpreadState(5);
-    setSpeedQuant(-10); // 1/11x
-    setAutoCycleFormula(true);
-    setFormulaQuant(7); // every 8th beat
-    setAutoCycleShader(false);
-    setCycleFavoritesOnly(true);
-    setShowEnvironment(false);
+    if (audioSource !== 'midi') return;
     if ((options?.loadDefault ?? true) && !midiInfo) {
       const lib = MIDI_LIBRARY[0];
       setCurrentLibraryId(lib.id);
@@ -1622,7 +1557,7 @@ export default function App() {
       webgpuLighting,
       autoStyle,
       showEnvironment,
-      showStarfield,
+      sky, showStarfield,
       lineWidth,
       cycleFavoritesOnly,
       autoPilotShuffle,
@@ -1644,13 +1579,14 @@ export default function App() {
       ...prismFlight,
       alphabet
     });
-  }, [selectedFormula.id, selectedShader.id, rendererMode, show3D, showWireframe, showArtifacts, showMirrors, speed, webgpuGeometry, webgpuMaterial, webgpuLightingPreset, webgpuLighting, autoStyle, showEnvironment, showStarfield, lineWidth, cycleFavoritesOnly, autoPilotShuffle, postFX, bloomIntensity, audioSource, mftView, noteMeshes, noteFxAmount, noteFxMode, noteSpread, noteLayout, noteSource, meshUseMtl, meshAssign, noteDisplay, prismColor, prismSlice, prismPerChannel, prismFlight, alphabet]);
+  }, [selectedFormula.id, selectedShader.id, rendererMode, show3D, showWireframe, showArtifacts, showMirrors, speed, webgpuGeometry, webgpuMaterial, webgpuLightingPreset, webgpuLighting, autoStyle, showEnvironment, sky, showStarfield, lineWidth, cycleFavoritesOnly, autoPilotShuffle, postFX, bloomIntensity, audioSource, mftView, noteMeshes, noteFxAmount, noteFxMode, noteSpread, noteLayout, noteSource, meshUseMtl, meshAssign, noteDisplay, prismColor, prismSlice, prismPerChannel, prismFlight, alphabet]);
 
   // Keyboard transport: Space play/pause, arrows cycle presets, F fullscreen.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (e.defaultPrevented || e.repeat || target?.closest('input, textarea, select, button, a, [contenteditable="true"], [role="slider"]')) return;
+      if (e.defaultPrevented || e.repeat || target?.closest('input, textarea, select, a, [contenteditable="true"], [role="slider"]')) return;
+      if (e.key === ' ' && target?.closest('button')) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       switch (e.key) {
@@ -1668,11 +1604,13 @@ export default function App() {
         case 'ArrowRight':
           e.preventDefault();
           if (pageModeRef.current === 'letters') stepAlphabetLetter(1);
+          else if (flightStepRef.current) flightStepRef.current(1);
           else handleNextFormula();
           break;
         case 'ArrowLeft':
           e.preventDefault();
           if (pageModeRef.current === 'letters') stepAlphabetLetter(-1);
+          else if (flightStepRef.current) flightStepRef.current(-1);
           else handlePrevFormula();
           break;
         case 'ArrowUp':
@@ -1682,6 +1620,10 @@ export default function App() {
         case 'ArrowDown':
           e.preventDefault();
           handlePrevShader();
+          break;
+        case 'h':
+        case 'H':
+          setControlsCollapsed(collapsed => !collapsed);
           break;
         case 'f':
         case 'F':
@@ -1705,7 +1647,7 @@ export default function App() {
     const geometry = webgpuGeometry !== 'auto' ? webgpuGeometry : selectedFormula.geometryMode;
     return selectedFormula.parametric ? 'SURFACE(P,Q)' : geometry?.toUpperCase() || 'VARIED_3D';
   })();
-  const activeRenderer = !acousticScene && rendererMode === 'webgpu' && noteSource === 'formula' && pageMode !== 'letters' ? 'webgpu' : 'webgl';
+  const activeRenderer = !acousticScene && rendererMode === 'webgpu' && sceneNoteSource === 'formula' && pageMode !== 'letters' ? 'webgpu' : 'webgl';
   const saveSnapshot = () => {
     if (activeRenderer === 'webgpu') {
       // The WebGPU canvas must be captured inside its own render loop.
@@ -1803,7 +1745,10 @@ export default function App() {
   const [copiedLink, setCopiedLink] = useState(false);
   const copyShareLink = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      const url = new URL(location.href);
+      url.searchParams.set('mode', pageMode);
+      for (const flag of ['demo', 'hudpreview', 'emulateXR', 'ernie']) url.searchParams.delete(flag);
+      await navigator.clipboard.writeText(url.href);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 1500);
     } catch (err) {
@@ -1823,99 +1768,71 @@ export default function App() {
     }
   };
 
+  const inFlight = pageMode === 'audio' && sceneNoteSource === 'prism' && (show3D || flightActive);
+  const selectedIndex = FLIGHT_SHOWCASES.findIndex(scene =>
+    (Object.keys(scene.effects) as (keyof typeof scene.effects)[]).every(key => scene.effects[key] === prismFlight.prismEffects[key]));
+  const preset = selectedIndex < 0 ? undefined : flightShowcaseState(FLIGHT_SHOWCASES[selectedIndex].id);
+  const selectedScene = preset && !prismFlight.prismAutoDirector && prismFlight.prismShape === preset.prismShape
+    && prismFlight.prismFinish === preset.prismFinish && prismColor === preset.prismColor
+    && JSON.stringify(prismFlight.prismChannels) === JSON.stringify(preset.prismChannels)
+    ? FLIGHT_SHOWCASES[selectedIndex] : undefined;
+  const stepScene = (direction: number) => {
+    const index = selectedIndex < 0 ? (direction > 0 ? -1 : 0) : selectedIndex;
+    applyFlightShowcase(FLIGHT_SHOWCASES[(index + direction + FLIGHT_SHOWCASES.length) % FLIGHT_SHOWCASES.length].id);
+  };
+  const flightStepRef = useRef<typeof stepScene | null>(null);
+  useEffect(() => { flightStepRef.current = inFlight ? stepScene : null; });
+  const trackName = timelineActive ? timelineRecording?.name
+    : MIDI_LIBRARY.find(entry => entry.id === currentLibraryId)?.name ?? midiInfo?.name;
+  const canTrace = !acousticScene && activeRenderer === 'webgl' && sceneNoteSource === 'formula' && pageMode !== 'letters';
+  const browseFormula = () => {
+    if (pageMode === 'letters' || acousticScene) selectMode('silent');
+    else if (pageMode === 'audio') setNoteSource('formula');
+    if (window.matchMedia('(max-width: 1080px)').matches) setSidebarCollapsed(true);
+  };
+
   return (
-    <div className="w-full h-dvh min-h-0 bg-[#050505] text-[#e0e0e0] font-sans flex flex-col overflow-hidden p-3 sm:p-4 lg:p-6 gap-3 sm:gap-5">
-      {/* Header Section */}
-      <header data-spatial-menu="Application" className="flex flex-wrap justify-between items-center gap-3 border-b border-white/10 pb-3 sm:pb-4 shrink-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-          <div className="w-8 h-8 bg-indigo-600 rounded flex items-center justify-center">
-            <div className="w-4 h-4 border-2 border-white rounded-sm rotate-45"></div>
-          </div>
-          <h1 className="text-xl font-medium tracking-tight">Harmonic.OS <span className="text-indigo-300/80 font-mono text-xs ml-2 uppercase tracking-widest">{APP_VERSION}</span></h1>
-          <div className="sm:ml-3 flex rounded-full border border-white/10 bg-white/5 p-0.5">
-            {(['audio', 'silent', 'letters'] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => selectMode(mode)}
-                aria-pressed={pageMode === mode}
-                className={`rounded-full px-3 py-1 text-[9px] font-mono uppercase tracking-widest transition-colors ${
-                  pageMode === mode ? 'bg-fuchsia-600/40 text-fuchsia-100' : 'text-white/40 hover:text-white/80'
-                }`}
-              >
-                {mode === 'audio' ? '♪ Audio' : mode === 'silent' ? '✦ Silent' : '◍ Letters'}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2 lg:gap-4 items-center">
-          <button
-            onClick={() => setShowHelp(true)}
-            className="h-7 w-7 rounded-full border border-white/10 hover:bg-white/5 text-[11px] font-mono text-white/50 hover:text-white transition-colors"
-            aria-label="Help and shortcuts" title="Help & shortcuts (?)"
-          >
-            ?
+    <div className="harmonic-app">
+      <header data-spatial-menu="Application" className="app-header">
+        <h1><img src="./favicon.svg" alt="" />Harmonic.OS <small>{APP_VERSION}</small></h1>
+        <nav className="modes" aria-label="Studio mode">
+          {([['audio', 'Audio', AudioLines], ['silent', 'Silent', Orbit], ['letters', 'Letters', Type]] as const).map(([mode, label, Icon]) =>
+            <button key={mode} onClick={() => selectMode(mode)} aria-pressed={pageMode === mode}>
+              <Icon size={15}/>{label}
+            </button>)}
+        </nav>
+        <div className="tools">
+          <button data-spatial-skip title="Formula and shader library" aria-label="Toggle library"
+            aria-pressed={!sidebarCollapsed} onClick={() => setSidebarCollapsed(v => !v)}><Library size={16}/><span>Library</span></button>
+          <button data-spatial-browser title="Save the current view as a PNG" aria-label="Save PNG" onClick={saveSnapshot}><Camera size={16}/></button>
+          {canTrace && <button data-spatial-browser title="Path-traced still" aria-label="Photo mode"
+            onClick={() => window.dispatchEvent(new Event('math-harmonics:photo-mode'))}><Aperture size={16}/></button>}
+          <button onClick={copyShareLink} title="Copy link" aria-label={copiedLink ? 'Link copied' : 'Copy Link'}>
+            {copiedLink ? <Check size={16}/> : <Link2 size={17}/>}<span>{copiedLink ? 'Copied' : 'Copy link'}</span>
           </button>
-          <button
-            data-spatial-browser onClick={() => window.dispatchEvent(new Event('math-harmonics:photo-mode'))}
-            disabled={acousticScene || activeRenderer !== 'webgl' || noteSource !== 'formula' || pageMode === 'letters'}
-            className="px-3 py-1 hover:bg-white/5 rounded-full border border-fuchsia-400/25 text-[10px] font-mono text-fuchsia-300/80 hover:text-fuchsia-200 transition-colors uppercase tracking-widest disabled:opacity-35 disabled:cursor-not-allowed"
-            title={!acousticScene && activeRenderer === 'webgl' && noteSource === 'formula' && pageMode !== 'letters' ? 'Path-traced still of the current formula' : 'Photo mode is available for WebGL formulas; Save PNG captures this view'}
-          >
-            Photo
-          </button>
-          <button
-            data-spatial-browser onClick={saveSnapshot}
-            className="px-3 py-1 hover:bg-white/5 rounded-full border border-white/10 text-[10px] font-mono text-white/50 hover:text-white transition-colors uppercase tracking-widest"
-            title="Save the current view as a PNG"
-          >
-            Save PNG
-          </button>
-          <button
-            onClick={copyShareLink}
-            className="px-3 py-1 hover:bg-white/5 rounded-full border border-white/10 text-[10px] font-mono text-white/50 hover:text-white transition-colors uppercase tracking-widest"
-            title="Copy a link that restores the current formula, shader and settings"
-          >
-            {copiedLink ? 'Copied ✓' : 'Copy Link'}
-          </button>
-          <button
-            data-spatial-browser onClick={toggleFullScreen}
-            className="px-3 py-1 hover:bg-white/5 rounded-full border border-white/10 text-[10px] font-mono text-white/50 hover:text-white transition-colors uppercase tracking-widest"
-            title="Toggle fullscreen (F)"
-          >
-            Full Screen
-          </button>
-          <div className="hidden 2xl:block px-3 py-1 bg-white/5 rounded-full border border-white/10 text-[10px] font-mono text-indigo-400 uppercase">
-            Active Signal: Resonance Lock
-          </div>
-          <div className="hidden 2xl:block text-[10px] text-white/40 uppercase tracking-widest font-semibold font-mono">Real-Time Engine</div>
+          <button onClick={() => setShowHelp(true)} aria-label="Help and shortcuts" title="Help and shortcuts (?)"><CircleHelp size={17}/></button>
+          <button data-spatial-browser onClick={toggleFullScreen} title="Full screen (F)" aria-label="Full screen"><Maximize size={16}/></button>
+          <button data-spatial-skip onClick={() => setControlsCollapsed(v => !v)} aria-pressed={!controlsCollapsed}
+            title="Toggle studio controls (H)" aria-label="Toggle studio controls"><PanelRight size={17}/></button>
         </div>
       </header>
-
-      {/* Main Workspace */}
-      <main className={`flex-1 min-h-0 grid grid-cols-1 gap-5 overflow-y-auto xl:overflow-hidden custom-scrollbar ${
-        sidebarCollapsed ? 'lg:grid-cols-[minmax(0,1fr)]' : 'lg:grid-cols-[260px_minmax(0,1fr)]'
-      } ${
-        sidebarCollapsed
-          ? (controlsCollapsed ? 'xl:grid-cols-[minmax(0,1fr)]' : 'xl:grid-cols-[minmax(0,1fr)_320px]')
-          : (controlsCollapsed ? 'xl:grid-cols-[280px_minmax(0,1fr)]' : 'xl:grid-cols-[280px_minmax(0,1fr)_320px]')
-      }`}>
-
+      <main className="workspace">
         {/* Left: Formula Library */}
         <div className={sidebarCollapsed ? 'hidden' : 'contents'}>
           <Sidebar
             selectedFormula={selectedFormula}
-            onApplyCombo={applyCombo}
+            onApplyCombo={combo => { browseFormula(); applyCombo(combo); }}
             onPlayDemo={startDemo}
             audioSync={audioSync}
-            onSelect={handleSelectPreset}
+            onSelect={formula => { browseFormula(); handleSelectPreset(formula); }}
             selectedShader={selectedShader}
-            onSelectShader={handleSelectShader}
+            onSelectShader={shader => { browseFormula(); handleSelectShader(shader); }}
             activeTab={activeTab}
             setActiveTab={setActiveTab}
             myCombos={myCombos}
             onApplyMyCombo={(id) => {
               const combo = myCombos.find((c) => c.id === id);
-              if (combo) applyMyCombo(combo);
+              if (combo) { browseFormula(); applyMyCombo(combo); }
             }}
             onDeleteMyCombo={deleteMyCombo}
             onSaveMyCombo={pageMode === 'silent' ? saveCurrentCombo : undefined}
@@ -1924,28 +1841,8 @@ export default function App() {
         </div>
 
         {/* Center: Graph View */}
-        <section className="min-h-[520px] xl:min-h-0 bg-white/5 border border-white/10 rounded-lg relative overflow-hidden flex flex-col group">
-          {/* Expanders for collapsed panels: small chevrons hugging the
-              canvas edges (the panels' own collapse icons live at their tops). */}
-          {sidebarCollapsed && (
-            <button
-              onClick={() => setSidebarCollapsed(false)}
-              title="Show the formula library"
-              className="absolute left-0 top-1/2 z-20 -translate-y-1/2 rounded-r-md border border-l-0 border-white/15 bg-black/50 px-1 py-6 text-[10px] text-white/50 backdrop-blur transition-colors hover:bg-black/80 hover:text-white"
-            >
-              ⟩
-            </button>
-          )}
-          {controlsCollapsed && (
-            <button
-              onClick={() => setControlsCollapsed(false)}
-              title="Show the controls panel"
-              className="absolute right-0 top-1/2 z-20 -translate-y-1/2 rounded-l-md border border-r-0 border-white/15 bg-black/50 px-1 py-6 text-[10px] text-white/50 backdrop-blur transition-colors hover:bg-black/80 hover:text-white"
-            >
-              ⟨
-            </button>
-          )}
-          <div className="flex-1 relative min-h-0">
+        <section className="visual-stage" aria-label={sceneLabel}>
+          <div className="stage-canvas">
             <ErrorBoundary>
             {activeRenderer === 'webgpu' ? (
               <Suspense
@@ -1980,17 +1877,19 @@ export default function App() {
                 mftView={acousticScene ? mftView : undefined}
                 mftScene={flightActive ? scoreStrip : acousticScene && timelineRecording && (
                   <AcousticStage timeline={timelineRecording.timeline} alignment={alignment} playing={timelinePlaying}
-                    getTime={getTimelineTime} showBackdrop={showEnvironment} combined={folderDriver === 'both'}>
+                    getTime={getTimelineTime} showBackdrop={showEnvironment && sky === 'classic'} combined={folderDriver === 'both'}>
                     {scoreStrip}
                   </AcousticStage>
                 )}
-                modelScene={useScoreScene && (noteSource === 'mesh' || noteSource === 'glb') ? <ModelScene midi={visualScore} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
+                modelScene={useScoreScene && (sceneNoteSource === 'mesh' || sceneNoteSource === 'glb') ? <ModelScene midi={visualScore} getMusicTime={getMusicTime} kind={modelKind} settings={modelSettings[modelKind]} display={noteDisplay} spacing={noteSpread/5} noteLayout={noteLayout} background={modelBackground} hdri={hdri} onBackgroundError={setBackgroundError} materialProfile={webgpuMaterial} lightingPreset={webgpuLightingPreset} noteFxAmount={noteFxAmount} noteFxMode={noteFxMode} /> : undefined}
                 formula={selectedFormula}
                 shader={selectedShader}
                 noteMeshes={noteMeshes && audioSync && audioSource !== 'mic' && !!visualScore}
                 midiActive={midiTransportLive || (timelineActive && !!timelineRecording)}
                 midiName={timelineActive ? timelineRecording?.name ?? null : midiInfo?.name ?? null}
                 musicPlaying={transportShowsPause}
+                musicRef={timelineActive ? timelineMediaRef : midiAudioRef}
+                onStepScene={inFlight ? stepScene : undefined}
                 onToggleMusic={toggleTransport}
                 onSeekMusic={seekMusicBy}
                 getMusicTime={getMusicTime}
@@ -2038,7 +1937,7 @@ export default function App() {
                 webgpuMaterial={webgpuMaterial}
                 webgpuGeometry={webgpuGeometry}
                 showEnvironment={showEnvironment}
-                showStarfield={showStarfield}
+                sky={sky} showStarfield={showStarfield}
                 lineWidth={lineWidth}
                 postFX={postFX}
                 bloomIntensity={bloomIntensity}
@@ -2091,32 +1990,29 @@ export default function App() {
               </div>
             )}
             {flightActive && flightScore && timelineAtStart && !timelinePlaying && openingCue > 0 && (
-              <div data-spatial-menu="Flight preview" className="absolute top-3 left-3 flex items-center gap-3 rounded-md border border-white/15 bg-slate-950/85 px-3 py-2 text-xs text-slate-200">
+              <div data-spatial-menu="Flight preview" className="absolute bottom-3 left-3 flex items-center gap-3 rounded-md border border-white/15 bg-slate-950/85 px-3 py-2 text-xs text-slate-200">
                 <span data-spatial-status>Opening preview · {openingCue.toFixed(1)}s</span>
                 <button className="font-semibold text-cyan-200" onClick={toggleTransport}>Play from start</button>
               </div>
             )}
-            {autoplayMuted && (
-              <button
-                onClick={unmuteAutoplay}
-                aria-label="Unmute: the piece started muted because the browser needs a tap before it plays sound"
-                className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-fuchsia-400/40 bg-black/70 px-4 py-1.5 text-[10px] font-mono uppercase tracking-widest text-fuchsia-200 backdrop-blur hover:bg-black/85"
-              >
-                🔇 Playing muted · tap anywhere for sound
-              </button>
-            )}
-            {pageMode !== 'letters' && useScoreScene && (noteSource === 'mesh' || noteSource === 'glb') && <div data-spatial-menu="Model status"><PlaybackStatus midi={visualScore} getMusicTime={getMusicTime}/></div>}
+            {inFlight && <div className="scene-step" data-spatial-menu="Live scene">
+              <button aria-label="Previous scene" title="Previous scene" onClick={() => stepScene(-1)}><ChevronLeft size={16}/></button>
+              <strong data-spatial-status>{prismFlight.prismAutoDirector ? 'Auto director' : selectedScene?.label ?? 'Custom mix'}</strong>
+              <button aria-label="Next scene" title="Next scene" onClick={() => stepScene(1)}><ChevronRight size={16}/></button>
+            </div>}
+            {pageMode !== 'letters' && useScoreScene && (sceneNoteSource === 'mesh' || sceneNoteSource === 'glb') && <div data-spatial-menu="Model status"><PlaybackStatus midi={visualScore} getMusicTime={getMusicTime}/></div>}
           </div>
 
           {/* Footer: one compact row so it survives short windows. A live
               MIDI session gets the music transport; otherwise the phase
               transport as before. */}
-          <div data-spatial-menu="Transport" className="px-4 py-3 bg-[#0a0a0a]/80 border-t border-white/10 backdrop-blur-md shrink-0">
+          <div data-spatial-menu="Transport" className="stage-transport">
             {timelineActive && timelinePlayError && <div role="alert" className="text-xs text-amber-200">{timelinePlayError}</div>}
             {timelineActive && !timelineRecording ? (
-              <span className="text-xs text-indigo-200/80">Choose a recording in Audio Sync to enable playback.</span>
+              <span className="text-xs text-indigo-200/80">Choose a recording under Music to enable playback.</span>
             ) : midiTransportLive || timelineActive ? (
-              <MusicTransport audioRef={timelineActive ? timelineMediaRef : midiAudioRef} onToggle={toggleTransport} playing={transportShowsPause} />
+              <MusicTransport name={trackName ?? 'Music'} cycle={timelineActive ? undefined : cycleLibrary} onMusic={openMusic}
+                audioRef={timelineActive ? timelineMediaRef : midiAudioRef} onToggle={toggleTransport} playing={transportShowsPause} />
             ) : (
               <>
                 <div className="flex justify-between text-[10px] font-mono text-white/40 mb-2 uppercase tracking-tighter">
@@ -2194,7 +2090,10 @@ export default function App() {
           audioSync={audioSync}
           setAudioSync={setAudioSync}
           audioSource={audioSource}
-          setAudioSource={setAudioSource}
+          setAudioSource={source => {
+            setAudioSource(source);
+            if (source === 'midi' && !midiInfo) loadLibraryEntry(DEFAULT_LANDING_SCORE_ID);
+          }}
           midiName={useScoreScene && visualScore ? (() => {
             const channels = [...new Set(visualScore.notes.map((n) => n.channel))];
             const instruments = channels.slice(0, 4).map((ch) => gmInstrumentName(ch, visualScore.programs[ch]));
@@ -2230,9 +2129,9 @@ export default function App() {
           setPrismSlice={setPrismSlice}
           prismPerChannel={prismPerChannel}
           setPrismPerChannel={setPrismPerChannel}
-          prismFlightControls={<PrismFlightControls value={prismFlight} onChange={changePrismFlight} onLook={applyPrismLook} onShowcase={applyFlightShowcase} meshLibrary={MESH_LIBRARY} perChannel={prismPerChannel} channels={flightChannels} materialProfile={webgpuMaterial} score={flightScore} getMusicTime={flightActive ? getMeasuredFlightTime : getMusicTime} />}
+          prismFlightControls={<PrismFlightControls selected={selectedScene?.id} value={prismFlight} onChange={changePrismFlight} onLook={applyPrismLook} onShowcase={applyFlightShowcase} meshLibrary={MESH_LIBRARY} perChannel={prismPerChannel} channels={flightChannels} materialProfile={webgpuMaterial} score={flightScore} getMusicTime={flightActive ? getMeasuredFlightTime : getMusicTime} />}
           collapsed={controlsCollapsed}
-          onCollapse={() => setControlsCollapsed(true)}
+          studioTab={studioTab} selectTab={setStudioTab}
           pageMode={pageMode}
           alphabet={alphabet}
           setAlphabet={setAlphabet}
@@ -2269,7 +2168,7 @@ export default function App() {
           showEnvironment={showEnvironment}
           setShowEnvironment={setShowEnvironment}
           showStarfield={showStarfield}
-          setShowStarfield={setShowStarfield}
+          sky={sky} setSky={setSky} setShowStarfield={setShowStarfield}
           lineWidth={lineWidth}
           setLineWidth={setLineWidth}
           postFX={postFX}
@@ -2279,17 +2178,6 @@ export default function App() {
           xrStore={xrStore}
         />
       </main>
-
-      {/* Footer Info */}
-      <footer className="flex flex-wrap gap-2 justify-between text-[9px] text-white/20 font-mono uppercase tracking-[0.2em] border-t border-white/10 pt-4 shrink-0">
-        <div>Engine: {activeRenderer === 'webgpu' ? `Three-r185 WebGPU-TSL / ${webgpuLighting.toFixed(2)}x light` : 'Three-r185 WebGL-Harmonics'}</div>
-        <div className="hidden md:flex gap-8">
-          <span>Phase t: [0, 4π]</span>
-          <FooterVerts />
-          <span>Mode: {sceneLabel}</span>
-        </div>
-        <FooterStats />
-      </footer>
 
       {showWelcome && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-md" data-spatial-menu="Welcome" role="dialog" aria-label="Welcome">
@@ -2348,9 +2236,9 @@ export default function App() {
               <div>
                 <div className="mb-1.5 font-bold uppercase tracking-widest text-[9px] text-white/40">Keyboard</div>
                 <div><span className="text-indigo-300 font-mono">Space</span> — play / pause</div>
-                <div><span className="text-indigo-300 font-mono">← →</span> — previous / next formula (previous / next letter on the Letters page)</div>
+                <div><span className="text-indigo-300 font-mono">← →</span> — change scene, formula or letter</div>
                 <div><span className="text-indigo-300 font-mono">↑ ↓</span> — previous / next shader</div>
-                <div><span className="text-indigo-300 font-mono">F</span> — fullscreen</div>
+                <div><span className="text-indigo-300 font-mono">F</span> — fullscreen · <span className="text-indigo-300 font-mono">H</span> — toggle studio</div>
                 <div><span className="text-indigo-300 font-mono">?</span> — this overlay</div>
                 <div className="mt-2 text-white/45">Double-click the 3D view to reset the camera.</div>
               </div>
@@ -2365,14 +2253,14 @@ export default function App() {
               <div>
                 <div className="mb-1.5 font-bold uppercase tracking-widest text-[9px] text-white/40">Vision Pro (gaze + pinch)</div>
                 <div>One pinch on the shape drags it.</div>
-                <div>Two-hand pinch: spread to scale, orbit to turn.</div>
-                <div>Pinch buttons on the floating console to control playback; drag its handle to move it.</div>
+                <div>Spread two pinches to scale. Turn both hands to rotate.</div>
+                <div>Pinch a button to control playback. Drag the top bar to move the console.</div>
               </div>
               <div>
                 <div className="mb-1.5 font-bold uppercase tracking-widest text-[9px] text-white/40">Quest (controllers)</div>
-                <div>Left stick moves you; trigger-drag moves the shape.</div>
-                <div>Two triggers scale &amp; turn it. Squeeze resets the view.</div>
-                <div>With Beat Sync on, controllers pulse on the beat.</div>
+                <div>B folds the menu. Use the stick to move and the trigger to drag the shape.</div>
+                <div>Two triggers scale &amp; turn it. Use Reset View on the folded panel to recenter.</div>
+                <div>Enable Beat Haptics in Quick Music for a pulse on each beat.</div>
               </div>
             </div>
           </div>

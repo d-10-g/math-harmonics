@@ -1,6 +1,6 @@
 import type { PrismFinish, PrismShape } from '../lib/prismTrail';
 import type { WebGPUMaterialProfile } from '../constants';
-import type { PrismChannelMap } from '../lib/prismChannels';
+import { PRISM_STATIC_SHAPES, type PrismChannelMap } from '../lib/prismChannels';
 import PrismChannelControls from './PrismChannelControls';
 import FlightEffectsControls from './FlightEffectsControls';
 import { normalizeFlightEffects, type FlightEffectsSettings, type FlightShowcase } from '../lib/flightEffects';
@@ -27,15 +27,14 @@ export type PrismFlightSettings = {
 
 export type PrismLook = 'spectral' | 'ornaments' | 'glass' | 'sculptures' | 'animated' | 'mixed';
 
-const SHAPES: Array<[PrismShape, string]> = [
-  ['spectrum', 'Prism fan'], ['sphere', 'Sphere'], ['crystal', 'Crystal'],
-  ['torus', 'Torus'], ['knot', 'Knot'], ['mesh', 'OBJ sculpture'], ['glb', 'Animated GLB'], ['mixed', 'Mixed by channel'],
+const SHAPES: ReadonlyArray<readonly [PrismShape, string]> = [
+  ...PRISM_STATIC_SHAPES, ['mesh', 'OBJ sculpture'], ['glb', 'Animated GLB'], ['mixed', 'Mixed by channel'],
 ];
 const FINISHES: Array<[PrismFinish, string]> = [
   ['spectrum', 'Luminous spectrum'], ['ornament', 'Polished ornament · PBR'], ['glass', 'Colored glass · PBR'],
 ];
 
-export default function PrismFlightControls({ value, onChange, onLook, meshLibrary, perChannel, channels = [0, 1, 2, 3], materialProfile = 'auto', onShowcase, score, getMusicTime }: {
+export default function PrismFlightControls({ value, onChange, onLook, meshLibrary, perChannel, channels = [0, 1, 2, 3], materialProfile = 'auto', selected, onShowcase, score, getMusicTime }: {
   value: PrismFlightSettings;
   onChange: (patch: Partial<PrismFlightSettings>) => void;
   onLook: (look: PrismLook) => void;
@@ -43,15 +42,16 @@ export default function PrismFlightControls({ value, onChange, onLook, meshLibra
   perChannel: boolean;
   channels?: number[];
   materialProfile?: WebGPUMaterialProfile;
+  selected?: FlightShowcase;
   onShowcase?: (id: FlightShowcase) => void;
   score?: FlightScore | null;
   getMusicTime?: () => { time: number; duration: number };
 }) {
   const selectClass = 'mt-1 block w-full rounded-md border border-white/15 bg-slate-950 p-2 text-[11px] text-fuchsia-100';
-  return <div className="space-y-3 border-b border-fuchsia-300/15 pb-3">
-    <div>
-      <div className="text-xs font-semibold text-fuchsia-200">Flight studio</div>
-      <p className="mt-1 text-[10px] leading-relaxed text-white/50">Choose a look below. For Prism Bloom and the other showcases, scroll to Flight FX.</p>
+  return <div className="flight-tools">
+    <div data-studio="cast">
+      <div className="text-xs font-semibold text-fuchsia-200">Flight looks</div>
+      <p className="mt-1 text-[10px] leading-relaxed text-white/50">Change the cast and lights while keeping your effects.</p>
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         {([
           ['spectral', 'Spectral ribbons', 'from-fuchsia-500/25 to-cyan-500/15'],
@@ -66,14 +66,15 @@ export default function PrismFlightControls({ value, onChange, onLook, meshLibra
         </button>)}
       </div>
     </div>
-    <div data-spatial-section="Flight camera" className="rounded-lg border border-cyan-300/20 bg-cyan-400/[0.03] p-2.5">
-      <label className="mb-2 flex cursor-pointer items-center justify-between gap-3 text-xs font-semibold text-fuchsia-100">
+    <div data-studio="scenes" data-spatial-section="Auto director" className="director">
+      <label className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium text-slate-100">
         <span>Auto director</span>
         <input aria-label="Flight auto director" type="checkbox" checked={value.prismAutoDirector}
           onChange={event => onChange({ prismAutoDirector: event.target.checked })}
           className="h-4 w-4 accent-fuchsia-300" />
       </label>
-      <p className="mb-3 text-[10px] leading-relaxed text-white/45">Blend visual looks and camera styles in musical phrases. Auto cast can change the channel visuals too. Manual camera or FX edits take over.</p>
+      <p className="mt-1 text-xs text-slate-400">Follow musical phrases with scene and camera changes.</p>
+      <div className="director-settings">
       <label className="flex cursor-pointer items-center justify-between gap-3 text-xs font-semibold text-amber-100">
         <span>Auto cast · meshes + materials</span>
         <input aria-label="Flight auto cast" type="checkbox" checked={value.prismAutoCast}
@@ -91,6 +92,9 @@ export default function PrismFlightControls({ value, onChange, onLook, meshLibra
         </select>
       </label>
       {value.prismAutoDirector && <FlightAutoStatus midi={score ?? null} getMusicTime={getMusicTime} autoCast={value.prismAutoCast} />}
+      </div>
+    </div>
+    <div data-studio="motion" data-spatial-section="Flight camera" className="flight-camera">
       <label className="flex cursor-pointer items-center justify-between gap-3 text-xs font-semibold text-cyan-100">
         <span>Camera follow</span>
         <input aria-label="Camera follow" type="checkbox" checked={value.prismCameraFollow}
@@ -118,8 +122,9 @@ export default function PrismFlightControls({ value, onChange, onLook, meshLibra
         <span className="text-white/40">Score dynamics guide the shot without camera shake. Headsets keep natural head tracking.</span>
       </label>
     </div>
-    {value.prismAutoDirector && <p className="text-[10px] leading-relaxed text-fuchsia-100/65">The phrase above names the live look and shot. The FX dials below hold your manual mix; editing one returns to that mix.</p>}
-    <FlightEffectsControls value={normalizeFlightEffects(value.prismEffects)} onChange={prismEffects => onChange({ prismEffects, ...(value.prismAutoDirector ? { prismAutoDirector: false } : {}) })} onShowcase={onShowcase} />
+    {value.prismAutoDirector && <p data-studio="motion" className="text-xs text-amber-200">Editing a camera setting or effect returns to your manual mix.</p>}
+    <FlightEffectsControls selected={selected} value={normalizeFlightEffects(value.prismEffects)} onChange={prismEffects => onChange({ prismEffects, ...(value.prismAutoDirector ? { prismAutoDirector: false } : {}) })} onShowcase={onShowcase} />
+    <div data-studio="cast" className="space-y-4">
     <div className="grid grid-cols-2 gap-2">
       <label className="text-[10px] text-white/65">{value.prismAutoDirector && value.prismAutoCast ? 'Manual trail shape · change to take over' : 'Trail shape'}
         <select aria-label="Prism trail shape" className={selectClass} value={value.prismShape}
@@ -160,5 +165,6 @@ export default function PrismFlightControls({ value, onChange, onLook, meshLibra
       <span className="text-white/40">Short memories leave room between phrases. Zero keeps history within the mesh budget.</span>
     </label>
     {value.prismShape !== 'glb' && value.prismShape !== 'mixed' && value.prismFinish !== 'spectrum' && <p className="text-[10px] leading-relaxed text-white/45">Uses the Output material profile and light rig. Auto chooses the matching ornament or glass finish.</p>}
+    </div>
   </div>;
 }

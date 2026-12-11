@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Window } from "happy-dom";
 import {
-  readSpatialMenus,
+  readSpatialMenus, menuLabel, orderSpatialMenus, searchSpatialMenus,
   setMenuValue,
   stepMenuValue,
 } from "../src/lib/spatialMenu";
@@ -54,6 +54,12 @@ assert.equal(item("Unavailable").disabled, true);
 assert.equal(item("Wireframe").active, true);
 assert.equal(item("Channel 1 model").options[2].disabled, true);
 assert.deepEqual(read()[0].messages, ["Invalid formula"]);
+assert.equal(menuLabel("❚❚ Möbius · Kira ▶"), "II Mobius - Kira >");
+assert.equal(searchSpatialMenus(read(), "Cat chAnnel")[0].label, "Channel 1 model");
+assert.deepEqual(searchSpatialMenus(read(), "absent"), []);
+const shortcuts = read().map((menu, i) => i ? { ...menu, label: "Controls · Scenes" } : menu);
+assert.equal(orderSpatialMenus(shortcuts)[0], shortcuts[1]);
+assert.equal(shortcuts[0].label, "Controls · Output");
 const id = item("Speed").id;
 let inputs = 0,
   changes = 0;

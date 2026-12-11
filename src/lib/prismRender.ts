@@ -1,3 +1,4 @@
+import { flightMesh } from './flightMeshes';
 import * as THREE from 'three';
 import type { WebGPUMaterialProfile } from '../constants';
 import { createPhysicalMaterial } from './materials';
@@ -65,7 +66,8 @@ const GROWTH = /* glsl */ `
 float prismAge = max(vPrismAge, 0.0);
 float prismPop = 1.0 + mix(0.55, 0.2, uPrismNormalized) * aVelocity * uPrismFx * exp(-prismAge / mix(0.13, 0.16, uPrismNormalized));
 transformed.xy *= prismPop;
-transformed.z *= mix(mix(0.08, 1.0, clamp(prismAge / max(aDuration, 0.02), 0.0, 1.0)), prismPop, uPrismNormalized);
+float prismDepth = mix(mix(0.08, 1.0, clamp(prismAge / max(aDuration, 0.02), 0.0, 1.0)), prismPop, uPrismNormalized);
+transformed.z *= prismDepth;
 `;
 const LIFETIME = /* glsl */ `
 if (vPrismAge < 0.0) discard;
@@ -79,9 +81,12 @@ void main() {
   ${SET_VARYINGS}
   vec3 transformed = position;
   ${GROWTH}
-  vec3 flightNormal = normal;
+  vec3 flightNormal = normal / vec3(prismPop, prismPop, prismDepth);
   flightDeform(transformed, flightNormal, aBirth, aHue);
-  vPrismNormal = normalize(normalMatrix * mat3(instanceMatrix) * flightNormal);
+  mat3 axes = mat3(instanceMatrix);
+  // Instance columns are orthogonal but stretched by note duration.
+  flightNormal /= max(vec3(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2])), vec3(1e-7));
+  vPrismNormal = normalize(normalMatrix * axes * flightNormal);
   gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(transformed, 1.0);
 }
 `;
@@ -112,6 +117,13 @@ void main() {
   float beamCoord = (y - 0.5) * 9.0;
   float beam = exp(-beamCoord * beamCoord) * (1.0 - smoothstep(0.0, 0.25, x)) * uPrismFan;
   vec3 rgb = min(col * (brightness * body + flash * 0.6 + rim * 0.35) + vec3(1.0) * beam * (0.25 * sounding + 0.4 * flash), vec3(2.5));
+  // Grazing interference shifts over curved surfaces. Retain the prism
+  // fan's original cap and beam, and keep the highlight tied to note age.
+  vec3 n = normalize(vPrismNormal);
+  float glint = pow(max(0.0, dot(n, normalize(vec3(-0.42, 0.58, 0.7)))), 22.0);
+  float film = 0.5 + 0.5 * sin(10.0 * n.z + 5.0 * n.x + 2.0 * age);
+  vec3 sheen = mix(col, prismSpectrum(fract(hue + .18)), film * .6);
+  rgb += (1.0 - uPrismFan) * (.4 + .6 * sounding) * (sheen * (.2 + .6 * rim) + vec3(.85, .96, 1.0) * glint);
   float alpha = mix(0.7, inside * endFade * mix(0.22, 1.0, cap), uPrismFan) * (0.6 + 0.4 * sounding) * mix(0.5, 1.0, crowd) * prismLife;
   gl_FragColor = vec4(rgb, alpha);
   #include <tonemapping_fragment>
@@ -172,10 +184,11 @@ export function createPrismMaterial(finish: PrismFinish, profile: WebGPUMaterial
 export function createPrismGeometry(shape: PrismShape, source: THREE.BufferGeometry | null) {
   let geometry: THREE.BufferGeometry;
   switch (shape) {
-    case 'sphere': geometry = new THREE.SphereGeometry(0.5, 16, 10); break;
+    case 'rosette': case 'shell': geometry = flightMesh(shape); break;
+    case 'sphere': geometry = new THREE.SphereGeometry(0.5, 28, 18); break;
     case 'crystal': geometry = new THREE.OctahedronGeometry(0.6, 0); break;
-    case 'torus': geometry = new THREE.TorusGeometry(0.38, 0.13, 8, 20); break;
-    case 'knot': geometry = new THREE.TorusKnotGeometry(0.34, 0.11, 48, 6, 2, 3); break;
+    case 'torus': geometry = new THREE.TorusGeometry(0.38, 0.13, 14, 36); break;
+    case 'knot': geometry = new THREE.TorusKnotGeometry(0.34, 0.11, 80, 12, 2, 3); break;
     case 'mesh': geometry = source?.clone() ?? new THREE.OctahedronGeometry(0.6, 0); break;
     default: geometry = new THREE.BoxGeometry(1, 1, 1);
   }

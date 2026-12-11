@@ -1,3 +1,5 @@
+import SkyDome from './SkyDome';
+import type { Sky } from '../lib/skies';
 import type { FlightEffectsSettings } from '../lib/flightEffects';
 import type { FlightCameraStyle } from '../lib/flightCameraStyles';
 import type { FlightCastStyle } from '../lib/flightAutoCastSettings';
@@ -919,6 +921,7 @@ interface GraphViewProps {
   webgpuMaterial: WebGPUMaterialProfile;
   webgpuGeometry: WebGPUGeometryProfile;
   showEnvironment: boolean;
+  sky?: Sky;
   showStarfield?: boolean;
   lineWidth: number;
   postFX: boolean;
@@ -965,6 +968,8 @@ interface GraphViewProps {
   midiActive?: boolean;
   midiName?: string | null;
   musicPlaying?: boolean;
+  musicRef?: React.RefObject<HTMLMediaElement | null>;
+  onStepScene?: (direction: number) => void;
   onToggleMusic?: () => void;
   onSeekMusic?: (deltaSeconds: number) => void;
   getMusicTime?: () => { time: number; duration: number };
@@ -1159,12 +1164,12 @@ function FormulaLine({
       vertexShader: DEFAULT_VERTEX_SHADER,
       fragmentShader: shader.fragmentShader,
       side: THREE.DoubleSide,
-      transparent: true,
-      depthWrite: false,
+      transparent: !shader.opaque,
+      depthWrite: !!shader.opaque,
       blending: THREE.NormalBlending,
       wireframe: showWireframe
     });
-  }, [shader.fragmentShader, showWireframe]);
+  }, [shader.fragmentShader, shader.opaque, showWireframe]);
 
   useEffect(() => {
     return () => shaderMaterial.dispose();
@@ -1983,7 +1988,8 @@ function XRMusicButtons({
 // Immersive-VR surroundings: a rig-tinted dome, a sparse starfield and a
 // floor disc + grid so the void has depth and a ground reference. Hidden in
 // passthrough modes (the real room is the environment there).
-function XREnvironment({ preset, backdropVisible: requestedBackdrop, showStarfield, xrBackdropOnly = false }: {
+function XREnvironment({ preset, backdropVisible: requestedBackdrop, showStarfield, sky, getTime, xrBackdropOnly = false }: {
+  sky: Sky; getTime?: () => {time: number};
   preset: WebGPULightingPreset; backdropVisible: boolean; showStarfield: boolean; xrBackdropOnly?: boolean;
 }) {
   const session = useXR((state) => state.session);
@@ -2013,7 +2019,7 @@ function XREnvironment({ preset, backdropVisible: requestedBackdrop, showStarfie
   useEffect(() => () => starSprite?.dispose(), [starSprite]);
 
   const stars = useMemo(() => {
-    const count = 1200;
+    const count = showStarfield ? (isPresenting ? 1800 : 4200) : 0;
     const positions = new Float32Array(count * 3);
     // Deterministic LCG so the sky is identical every session.
     let seed = 1234567;
@@ -2022,17 +2028,17 @@ function XREnvironment({ preset, backdropVisible: requestedBackdrop, showStarfie
       return seed / 4294967296;
     };
     for (let i = 0; i < count; i++) {
-      const radius = 30 + rand() * 14;
+      const radius = isPresenting ? 30 + rand() * 14 : 100 + rand() * 145;
       const theta = rand() * Math.PI * 2;
       const phi = Math.acos(rand() * 2 - 1);
       positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
-      positions[i * 3 + 1] = Math.abs(radius * Math.cos(phi)) * 0.9 - 2;
+      positions[i * 3 + 1] = radius * Math.cos(phi);
       positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     return geometry;
-  }, []);
+  }, [showStarfield, isPresenting]);
 
   useEffect(() => () => stars.dispose(), [stars]);
 
@@ -2054,12 +2060,13 @@ function XREnvironment({ preset, backdropVisible: requestedBackdrop, showStarfie
 
   return (
     <group>
-      {backdropVisible && <mesh>
+      {backdropVisible && sky !== 'classic' && <SkyDome sky={sky} immersive={isPresenting} getTime={getTime} />}
+      {backdropVisible && sky === 'classic' && <mesh>
         <sphereGeometry args={[isPresenting ? 50 : 400, 32, 16]} />
         <meshBasicMaterial color={rig.background} side={THREE.BackSide} depthWrite={false} />
       </mesh>}
       {showStarfield && <points geometry={stars}>
-        <pointsMaterial map={starSprite} alphaTest={0.05} size={0.14} sizeAttenuation color="#cdd8ff" transparent opacity={0.8} depthWrite={false} />
+        <pointsMaterial map={starSprite} alphaTest={0.05} size={isPresenting ? .14 : 1.2} sizeAttenuation color="#ceddff" transparent opacity={0.76} depthWrite={false} />
       </points>}
       {/* Ground reference only makes sense with a floor-level origin (XR). */}
       {isPresenting && backdropVisible && (
@@ -2114,7 +2121,7 @@ function SpatialWrapper({
   const session = useXR((state) => state.session);
   const isPresenting = !!session;
   const groupRef = useRef<THREE.Group>(null);
-  const autoYawRef = useRef(xrVisualTransform.yaw);
+  const autoYawRef = useRef(0);
   // XR grab gestures on the visual itself. One pinch/trigger drags the
   // object (the only way to move it on Vision Pro); two simultaneous pinches
   // scale by hand separation and yaw by hand orbit. Offset lives in a ref
@@ -2129,15 +2136,17 @@ function SpatialWrapper({
   }, [session, flightManualUntilRef]);
 
   useEffect(() => {
-    autoYawRef.current = xrVisualTransform.yaw;
-  }, [xrVisualTransform.yaw]);
+    // Keep the spin offset independent of manual yaw and reset both together.
+    if (xrVisualTransform === DEFAULT_XR_VISUAL_TRANSFORM) autoYawRef.current = 0;
+  }, [xrVisualTransform]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     if (isPresenting && groupRef.current) {
-      autoYawRef.current = xrVisualTransform.autoRotate
-        ? autoYawRef.current + 0.005
-        : xrVisualTransform.yaw;
-      groupRef.current.rotation.set(xrVisualTransform.pitch, autoYawRef.current, xrVisualTransform.roll);
+      // Preserve orientation on pause and when rotation is toggled off.
+      if (xrVisualTransform.autoRotate && clockStore.getState().isPlaying && !activePointersRef.current.size) {
+        autoYawRef.current += .12 * Math.min(.05, delta);
+      }
+      groupRef.current.rotation.set(xrVisualTransform.pitch, xrVisualTransform.yaw + autoYawRef.current, xrVisualTransform.roll);
       const offset = dragOffsetRef.current;
       groupRef.current.position.set(offset.x, 1.1 + offset.y, -xrVisualTransform.distance + offset.z);
     }
@@ -2157,8 +2166,9 @@ function SpatialWrapper({
       const [a, b] = pointers;
       // Grabbing with both hands takes manual control: freeze auto-rotate at
       // the current heading so the turn gesture visibly sticks.
-      const currentYaw = autoYawRef.current;
-      setXrVisualTransform?.((prev) => (prev.autoRotate ? { ...prev, autoRotate: false, yaw: currentYaw } : prev));
+      const currentYaw = xrVisualTransform.yaw + autoYawRef.current;
+      autoYawRef.current = 0;
+      setXrVisualTransform?.((prev) => ({ ...prev, autoRotate: false, yaw: currentYaw }));
       gestureRef.current = {
         mode: 'transform',
         start: new THREE.Vector3(),
@@ -2241,7 +2251,7 @@ function SpatialWrapper({
     ? [dragOffsetRef.current.x, 1.1 + dragOffsetRef.current.y, -xrVisualTransform.distance + dragOffsetRef.current.z]
     : [0, 0, 0];
   const rotation: [number, number, number] = isPresenting
-    ? [xrVisualTransform.pitch, autoYawRef.current, xrVisualTransform.roll]
+    ? [xrVisualTransform.pitch, xrVisualTransform.yaw + autoYawRef.current, xrVisualTransform.roll]
     : [0, 0, 0];
 
   return (
@@ -2693,7 +2703,7 @@ export default function GraphView({
   webgpuMaterial,
   webgpuGeometry,
   showEnvironment,
-  showStarfield = false,
+  sky = 'classic', showStarfield = false,
   lineWidth,
   postFX,
   bloomIntensity,
@@ -2733,7 +2743,7 @@ export default function GraphView({
   showHudInfo = true,
   midiActive,
   midiName,
-  musicPlaying,
+  musicPlaying, musicRef, onStepScene,
   onToggleMusic,
   onSeekMusic,
   getMusicTime,
@@ -2855,13 +2865,13 @@ export default function GraphView({
           <XRAlphaController />
           {alphabet ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}><AlphabetSphere settings={alphabet} onTourInterrupted={() => setAlphabetTour?.(false)} /></SpatialWrapper> : mftView && !flight ? (
             <>
-            <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment} showStarfield={showStarfield} xrBackdropOnly />
+            <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment} showStarfield={showStarfield} sky={sky} getTime={getMusicTime} xrBackdropOnly={sky === 'classic'} />
             <SpatialWrapper key="mft" mftView={mftView} xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>
               {mftScene}
             </SpatialWrapper>
             </>
           ) : modelScene && !flight ? <SpatialWrapper modelMode xrVisualTransform={xrVisualTransform} setXrVisualTransform={setXrVisualTransform} dragOffsetRef={xrDragOffsetRef}>{modelScene}</SpatialWrapper> : <>
-          <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment && stage3D} showStarfield={showStarfield && stage3D} />
+          <XREnvironment preset={webgpuLightingPreset} backdropVisible={showEnvironment && stage3D} showStarfield={showStarfield && stage3D} sky={sky} getTime={flight ? getFlightMusicTime : midiActive ? getMusicTime : undefined} />
           <RigEnvironment preset={webgpuLightingPreset} intensity={webgpuLighting} />
           {showMirrors && stage3D && <MirrorDome radius={80} xrRadius={8} captureOffset={6} xrCaptureOffset={0.35} anchorRef={mirrorAnchorRef} />}
           {!flight && noteSource !== 'prism' && <GroundShadows show3D={show3D} />}
@@ -2934,7 +2944,7 @@ export default function GraphView({
             onTogglePlay={onTogglePlay}
             midiActive={midiActive}
             midiName={midiName}
-            musicPlaying={musicPlaying}
+            musicPlaying={musicPlaying} musicRef={musicRef} onStepScene={onStepScene}
             onToggleMusic={onToggleMusic}
             onSeekMusic={onSeekMusic}
             getMusicTime={getMusicTime}
@@ -3000,7 +3010,10 @@ export default function GraphView({
         </XR>
       </Canvas>
       
-      {flight && (prismShape === 'glb' || prismShape === 'mixed' || (prismAutoDirector && prismAutoCast)) && prismStatus && <div data-spatial-menu="Flight status" className="pointer-events-none absolute bottom-3 left-3 right-3 text-[10px] text-cyan-100/75"><span data-spatial-status role="status" className="rounded-md border border-cyan-300/15 bg-black/65 px-2 py-1.5 backdrop-blur">{prismStatus}</span></div>}
+      {flight && (prismShape === 'glb' || prismShape === 'mixed' || (prismAutoDirector && prismAutoCast)) && prismStatus &&
+        <div data-spatial-menu="Flight status" className="pointer-events-none absolute bottom-3 right-3 max-w-[75%] text-xs text-cyan-100">
+          <span data-spatial-status role="status" className={/unavailable|exceeds/i.test(prismStatus) ? 'block rounded-md bg-black/70 p-2' : 'sr-only'}>{prismStatus}</span>
+        </div>}
 
       {!show3D && !alphabet && !mftView && (
         <div
@@ -3029,24 +3042,10 @@ export default function GraphView({
       )}
 
       {showHudInfo && (
-        <>
-          {/* HUD Info */}
-          <div className="absolute top-4 left-4 flex flex-col gap-1 pointer-events-none">
-            <div className="bg-black/60 border border-white/10 backdrop-blur px-3 py-1.5 rounded-lg">
-              <div className="text-[10px] font-mono text-indigo-400 uppercase tracking-widest">{noteSource === 'prism' ? 'Prism Flight' : formula.name}</div>
-            </div>
-            <div className="bg-black/40 border border-white/5 backdrop-blur px-2 py-1 rounded text-[8px] font-mono text-white/30 truncate max-w-[200px]">
-              {noteSource === 'prism' ? `${prismAutoDirector && prismAutoCast ? 'auto cast · equal-size dissolves' : `${prismShape} · ${prismFinish}`} · ${prismPerChannel ? 'channel planes' : 'shared plane'}` : formula.description}
-            </div>
-          </div>
-
-          {/* 3D Indicator */}
-          <div className="absolute top-4 right-4 bg-black/40 border border-white/10 backdrop-blur p-3 rounded-lg text-[9px] font-mono text-white/50 space-y-1">
-            <div className="flex justify-between gap-4"><span>RENDER_MODE:</span> <span className="text-indigo-400">{flight ? 'PRISM FLIGHT' : show3D ? (formula.parametric ? 'SURFACE(P,Q)' : geometryMode.toUpperCase()) : 'LINEAR'}</span></div>
-            <div className="flex justify-between gap-4"><span>COORDS:</span> <span className="text-indigo-400">CARTESIAN_3D</span></div>
-            <div className="flex justify-between gap-4"><span>SAMPLING:</span> <span className="text-indigo-400">HIGH_RES</span></div>
-          </div>
-        </>
+        <div className="pointer-events-none absolute top-4 left-4 max-w-[80%] truncate rounded-xl border border-white/10 bg-slate-950/70 px-3 py-2 text-xs font-medium text-slate-100">
+          {noteSource === 'prism' ? 'Prism Flight' : formula.name}
+          <span className="ml-2 text-white/60">{noteSource === 'prism' ? prismShape : webgpuMaterial === 'auto' ? shader.name : webgpuMaterial}</span>
+        </div>
       )}
     </div>
   );

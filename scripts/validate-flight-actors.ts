@@ -80,7 +80,7 @@ function checkFade(actor: Pick<Actor, 'root' | 'setCastTransition' | 'update'>) 
 
 const templates = ['Star', 'Teapot'].map(name => new OBJLoader().parse(fs.readFileSync(`public/demo/meshes/${name}.obj`, 'utf8')));
 const untouched = templates.map(template => template.children.map(object => Array.from((object as THREE.Mesh).geometry.attributes.position.array)));
-for (const shape of ['spectrum', 'sphere', 'crystal', 'torus', 'knot', 'mesh'] as const) {
+for (const shape of ['spectrum', 'sphere', 'crystal', 'torus', 'knot', 'rosette', 'shell', 'mesh'] as const) {
   for (const material of ['spectrum', 'gold', 'opal-glass', 'solar-gold'] as const) {
     const actor = createStaticFlightActor({ shape, geometry: (templates[0].children[0] as THREE.Mesh).geometry,
       material, wireframe: false, normalizedSize: true });

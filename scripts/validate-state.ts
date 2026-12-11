@@ -17,14 +17,14 @@ const storageKey = 'harmonics.state.v1';
 const state: Required<SharedState> = {
   formulaId: 'surf-02', shaderId: 'rainbow', rendererMode: 'webgl', show3D: true, showWireframe: false,
   showArtifacts: false, showMirrors: false, speed: 1, webgpuGeometry: 'auto', webgpuMaterial: 'dichroic',
-  webgpuLightingPreset: 'studio', webgpuLighting: 1.15, autoStyle: false, showEnvironment: true, showStarfield: true, lineWidth: 0.14,
+  webgpuLightingPreset: 'studio', webgpuLighting: 1.15, autoStyle: false, showEnvironment: true, showStarfield: true, sky: 'lagoon', lineWidth: 0.14,
   cycleFavoritesOnly: false, autoPilotShuffle: false, postFX: true, bloomIntensity: 0.25, audioSource: 'midi', mftView: 'flight',
   noteMeshes: true, noteFxAmount: 2, noteFxMode: 'both', noteSpread: 5,
   noteLayout: { geometry: 'helix', copies: 2, offset: 1, rotation: 25 },
   noteSource: 'prism', meshUseMtl: false, meshAssign: 'random', noteDisplay: 'sounding',
   prismColor: 'chroma', prismSlice: 0.14, prismPerChannel: true, prismShape: 'mesh', prismFinish: 'glass',
   prismPathSpread: 0.8, prismTrailLength: 25, prismMesh: 'Star',
-  prismEffects: { bursts: 0.8, shockwaves: 1.2, lasers: 1.1, tracers: 0.7, auroras: 0.55, constellations: 1.1, gyroscopes: 0.8, lightning: 0.7, petals: 0.4, bubbles: 0.9, ribbons: 0.8, crystals: 0.7, vortexes: 0.4, motion: 'butterfly', motionAmount: 0.9, morph: 0.6 },
+  prismEffects: { weave: 1.1, bursts: 0.8, shockwaves: 1.2, lasers: 1.1, tracers: 0.7, auroras: 0.55, constellations: 1.1, gyroscopes: 0.8, lightning: 0.7, petals: 0.4, bubbles: 0.9, ribbons: 0.8, crystals: 0.7, vortexes: 0.4, motion: 'butterfly', motionAmount: 0.9, morph: 0.6 },
   prismCameraFollow: true, prismCameraStyle: 'cinematic', prismCameraEnergy: 1.25, prismAutoDirector: true, prismAutoCast: true, prismCastStyle: 'together',
   prismChannels: {
     0: { asset: 'Ernie_model.glb', material: 'ornament', movement: '01_Head_nod' },
@@ -42,6 +42,11 @@ assert.equal(loadSharedState().prismShape, 'mixed', 'An old MFT link restores th
 window.history.replaceState({}, '', '/#asrc=midi&mfts=electric-tempest&psh=torus');
 assert.equal(loadSharedState().prismShape, 'torus', 'An old MIDI link keeps its studio regardless of the separate folder preset');
 window.localStorage.setItem(storageKey, JSON.stringify({ ...state, audioSource: 'mft', mftShowcase: 'prism-bloom' }));
+window.location.hash = '#scene=lumen-tide&asrc=midi&sky=polar&pcf=0';
+assert.deepEqual(loadSharedState().prismEffects, flightShowcaseState('lumen-tide').prismEffects);
+assert.equal(loadSharedState().prismCameraFollow, false, 'Explicit camera overrides the scene link');
+assert.equal(loadSharedState().sky, 'polar');
+assert.equal(loadSharedState().audioSource, 'midi');
 window.location.hash = '#asrc=mft&psh=knot';
 assert.equal(loadSharedState().prismShape, 'knot', 'Shared studio edits win over legacy folder preferences');
 window.localStorage.clear();
@@ -155,7 +160,7 @@ for (const select of window.document.querySelectorAll('select')) {
 }
 const items = readSpatialMenus(window.document as unknown as Document).flatMap(section => section.items);
 const item = (label: string) => items.find(i => i.label === label)!;
-assert.equal(item('Prism trail shape').options.length, 8);
+assert.equal(item('Prism trail shape').options.length, 10);
 assert.equal(item('Prism surface').options.length, 3);
 assert.equal(item('Prism sculpture').options.length, 2);
 assert.equal(item('Prism flight divergence').max, 2);

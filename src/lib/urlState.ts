@@ -1,3 +1,4 @@
+import { SKIES, type Sky } from './skies';
 import { FLIGHT_SHOWCASES, normalizeFlightEffects, type FlightEffectsSettings } from './flightEffects';
 import { flightShowcaseState } from './flightLanding';
 import { MFT_VIEWS, type MftView } from '../mft/views';
@@ -43,6 +44,7 @@ export type SharedState = {
   webgpuLighting?: number;
   autoStyle?: boolean;
   showEnvironment?: boolean;
+  sky?: Sky;
   showStarfield?: boolean;
   lineWidth?: number;
   cycleFavoritesOnly?: boolean;
@@ -110,6 +112,7 @@ function parseParams(params: URLSearchParams, defaultSource?: SharedState['audio
   if (lighting !== undefined && Number.isFinite(parseFloat(lighting))) state.webgpuLighting = Math.min(3.5, Math.max(0.45, parseFloat(lighting)));
   state.autoStyle = flag('as');
   state.showEnvironment = flag('env');
+  state.sky = oneOf(read('sky'), SKIES.map(([key]) => key));
   state.showStarfield = flag('sf');
   state.cycleFavoritesOnly = flag('cf');
   state.autoPilotShuffle = flag('sh');
@@ -138,7 +141,7 @@ function parseParams(params: URLSearchParams, defaultSource?: SharedState['audio
   state.prismCameraStyle = oneOf(read('pcs'), FLIGHT_CAMERA_STYLES.map(([id]) => id));
   const cameraEnergy = read('pce');
   if (cameraEnergy !== undefined && cameraEnergy.trim() !== '' && Number.isFinite(Number(cameraEnergy))) state.prismCameraEnergy = Math.max(0, Math.min(2, Number(cameraEnergy)));
-  state.prismShape = oneOf(read('psh'), ['spectrum', 'sphere', 'crystal', 'torus', 'knot', 'mesh', 'glb', 'mixed'] as const);
+  state.prismShape = oneOf(read('psh'), ['spectrum', 'sphere', 'crystal', 'torus', 'knot', 'rosette', 'shell', 'mesh', 'glb', 'mixed'] as const);
   state.prismFinish = oneOf(read('pfi'), ['spectrum', 'ornament', 'glass'] as const);
   const divergence = Number(read('ppd'));
   if (read('ppd') !== undefined && Number.isFinite(divergence)) state.prismPathSpread = Math.min(2, Math.max(0, divergence));
@@ -197,7 +200,7 @@ function sanitizeStoredState(value: unknown): SharedState {
   const keys: Record<string, string> = {
     formulaId: 'f', shaderId: 's', rendererMode: 'r', show3D: 'd3', showWireframe: 'wf',
     showArtifacts: 'ax', showMirrors: 'mr', speed: 'sp', webgpuGeometry: 'geo', webgpuMaterial: 'mat',
-    webgpuLightingPreset: 'rig', webgpuLighting: 'li', autoStyle: 'as', showEnvironment: 'env', showStarfield: 'sf',
+    webgpuLightingPreset: 'rig', webgpuLighting: 'li', autoStyle: 'as', showEnvironment: 'env', showStarfield: 'sf', sky: 'sky',
     lineWidth: 'lw', cycleFavoritesOnly: 'cf', autoPilotShuffle: 'sh', postFX: 'fx', bloomIntensity: 'bl',
     audioSource: 'asrc', mftView: 'mftv', mftShowcase: 'mfts', noteMeshes: 'nm', noteFxAmount: 'nfa', noteFxMode: 'nfm', noteSpread: 'nsp',
     noteSource: 'nsc', meshUseMtl: 'nml', meshAssign: 'nas', noteDisplay: 'nds', prismColor: 'pcm',
@@ -243,7 +246,16 @@ export function loadSharedState(): SharedState {
   if (querySource) stored.audioSource = querySource;
   const hash = location.hash.replace(/^#/, '');
   if (!hash) return stored;
-  const fromHash = parseParams(new URLSearchParams(hash), stored.audioSource);
+  const params = new URLSearchParams(hash);
+  // A short scene link opens a complete look. Explicit dials in the same
+  // link still win. Persistence expands it so later edits survive reload.
+  const scene = oneOf(params.get('scene') ?? undefined, FLIGHT_SHOWCASES.map(entry => entry.id));
+  if (scene) Object.assign(stored, flightShowcaseState(scene), {
+    noteSource: 'prism', noteMeshes: true, show3D: true, showWireframe: false,
+    rendererMode: 'webgl', autoStyle: false, postFX: true, webgpuLighting: 1.15,
+    prismCameraFollow: true, prismCameraStyle: 'balanced', prismCameraEnergy: 1,
+  });
+  const fromHash = parseParams(params, stored.audioSource);
   return { ...stored, ...Object.fromEntries(Object.entries(fromHash).filter(([, v]) => v !== undefined)) };
 }
 
@@ -266,6 +278,7 @@ export function persistSharedState(state: Required<Omit<SharedState, 'formulaId'
   params.set('li', state.webgpuLighting.toFixed(2));
   params.set('as', state.autoStyle ? '1' : '0');
   params.set('env', state.showEnvironment ? '1' : '0');
+  params.set('sky', state.sky);
   params.set('sf', state.showStarfield ? '1' : '0');
   params.set('lw', state.lineWidth.toFixed(2));
   params.set('cf', state.cycleFavoritesOnly ? '1' : '0');

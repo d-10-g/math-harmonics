@@ -68,7 +68,7 @@ const sections = readSpatialMenus(window.document as unknown as Document);
 const items = sections.flatMap(section => section.items);
 const item = (label: string) => items.find(item => item.label === label)!;
 assert.ok(sections.some(section => section.label === 'Controls · GLB flight channels'));
-assert.equal(item('Prism trail shape').options.length, 8);
+assert.equal(item('Prism trail shape').options.length, PRISM_STATIC_SHAPES.length + 3);
 assert.ok(item('Animated flight'), 'Animated preset reaches the shared VR menus');
 for (const channel of [1, 4, 16]) {
   assert.equal(item(`Flight channel ${channel} GLB model`).options.length, PRISM_GLB_ASSETS.length + 1);

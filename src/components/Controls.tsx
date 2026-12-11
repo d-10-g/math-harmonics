@@ -1,4 +1,6 @@
-import { useState, useEffect, useMemo, type ReactNode } from 'react';
+import StudioNav, { studioTabs, type StudioTab } from './StudioNav';
+import type { Sky } from '../lib/skies';
+import { useState, useRef, useEffect, useMemo, type ReactNode } from 'react';
 import { compile } from 'mathjs';
 import type { PrismColorMode } from '../lib/urlState';
 import type { MftView } from '../mft/views';
@@ -121,7 +123,7 @@ interface ControlsProps {
   // Collapsed hides the panel with CSS only — the <audio> element inside
   // must stay mounted (App holds its ref and listeners for the session).
   collapsed: boolean;
-  onCollapse: () => void;
+  studioTab: StudioTab; selectTab: (tab: StudioTab) => void;
   onLoadMidiFile: (files: File[]) => void;
   onLoadAudioFile: (file: File) => void;
   midiAudioRef: React.RefObject<HTMLVideoElement | null>;
@@ -140,6 +142,7 @@ interface ControlsProps {
   onMutateFormula: () => void;
   showEnvironment: boolean;
   setShowEnvironment: (show: boolean) => void;
+  sky: Sky; setSky: (value: Sky) => void;
   showStarfield: boolean;
   setShowStarfield: (show: boolean) => void;
   lineWidth: number;
@@ -466,8 +469,7 @@ export default function Controls({
   midiLibrary,
   onSelectLibrary,
   audioFileError,
-  collapsed,
-  onCollapse,
+  collapsed, studioTab, selectTab,
   onLoadMidiFile,
   onLoadAudioFile,
   midiAudioRef,
@@ -486,7 +488,7 @@ export default function Controls({
   onMutateFormula,
   showEnvironment,
   setShowEnvironment,
-  showStarfield,
+  sky, setSky, showStarfield,
   setShowStarfield,
   lineWidth,
   setLineWidth,
@@ -498,6 +500,12 @@ export default function Controls({
 }: ControlsProps) {
   // OBJ/GLB stages carry their own background + channel mappings; formula
   // and prism stages share the cosmos backdrop and mirror dome.
+  const hasFlight = pageMode === 'audio' && audioSync && noteSource === 'prism' &&
+    (audioSource === 'midi' || (audioSource === 'mft' && (!!midiName || mftView === 'flight')));
+  const tabs = studioTabs(pageMode, hasFlight);
+  const current = tabs.includes(studioTab) ? studioTab : tabs[0];
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (content.current) content.current.scrollTop = 0; }, [current]);
   const modelStage = noteSource === 'mesh' || noteSource === 'glb';
   const webglStage = !!mftView || noteSource !== 'formula' || pageMode === 'letters';
   const activeRenderer = webglStage ? 'webgl' : rendererMode;
@@ -529,6 +537,12 @@ export default function Controls({
     return () => window.removeEventListener(WEBGPU_XR_UNAVAILABLE_EVENT, handleWebGPUXRUnavailable);
   }, [setRendererMode]);
 
+  useEffect(() => {
+    if (!xrActionMessage) return;
+    const timer = window.setTimeout(() => setXrActionMessage(null), 6500);
+    return () => window.clearTimeout(timer);
+  }, [xrActionMessage]);
+
   const switchToWebGLForXR = (target: 'vr' | 'ar') => {
     setRendererMode('webgl');
     setXrActionMessage(target === 'vr'
@@ -539,7 +553,7 @@ export default function Controls({
 
   const enterVRSpace = async () => {
     try {
-      if (rendererMode === 'webgpu') {
+      if (activeRenderer === 'webgpu') {
         switchToWebGLForXR('vr');
         return;
       }
@@ -565,7 +579,7 @@ export default function Controls({
 
   const enterPassthroughSpace = async () => {
     try {
-      if (rendererMode === 'webgpu') {
+      if (activeRenderer === 'webgpu') {
         switchToWebGLForXR('ar');
         return;
       }
@@ -663,23 +677,14 @@ export default function Controls({
   ];
 
   return (
-    <aside data-spatial-menu="Controls" className={cn(
-      "min-h-[520px] lg:col-span-2 xl:col-span-1 xl:min-h-0 flex flex-col gap-6 overflow-y-auto pr-1 h-full custom-scrollbar text-[#e0e0e0] pb-4",
-      collapsed && "hidden"
-    )}>
-      <div className="pointer-events-none sticky top-0 z-10 -mb-5 flex justify-end">
-        <button
-          onClick={onCollapse}
-          className="pointer-events-auto h-7 w-7 rounded-md border border-white/10 bg-[#101018]/90 text-[12px] text-white/45 backdrop-blur transition-colors hover:bg-white/10 hover:text-white"
-          data-spatial-skip title="Collapse this panel"
-          type="button"
-        >
-          ⟩
-        </button>
-      </div>
+    <aside data-spatial-menu="Controls" className={cn('studio', collapsed && 'hidden')} data-current={current}>
+      <StudioNav tabs={tabs} active={current} select={selectTab} />
+      {/* Desktop tabs only change layout. Keep media and the shared XR controls mounted. */}
+      <div className="studio-content" ref={content}>
+      {hasFlight && <div data-spatial-section="Prism canvas">{prismFlightControls}</div>}
       {/* Dynamic Editor — silent studio only; the audio page keeps the
           music controls on top and the editors out of the way. */}
-      <div className={cn("bg-white/5 border border-white/10 rounded-xl p-5 flex flex-col shrink-0", pageMode !== 'silent' && "hidden")}>
+      <div data-studio="editor" className={cn("space-y-3", pageMode !== 'silent' && "hidden")}>
         <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-300 mb-5">
            {activeTab === 'formulas' ? 'Coordinate Matrix' : 'Shader Core Engine'}
         </h2>
@@ -734,7 +739,7 @@ export default function Controls({
       {/* Alphabet Sphere — the Letters page's own controls. Hidden on the
           other pages so the VR menu lists them only while the sphere is on
           stage; the output card below hides in turn while it is. */}
-      <div data-spatial-section="Alphabet sphere" className={cn("bg-white/5 border border-white/10 rounded-xl p-5 flex flex-col gap-4 shrink-0", pageMode !== 'letters' && "hidden")}>
+      <div data-studio="letters" data-spatial-section="Alphabet sphere" className={cn("bg-white/5 border border-white/10 rounded-xl p-5 flex flex-col gap-4 shrink-0", pageMode !== 'letters' && "hidden")}>
         <div>
           <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-300">Alphabet Sphere</h2>
           <p className="mt-1 text-[9px] font-mono text-white/35">70,000 Points · 26 Viewing Axes · One Letter Resolves Per Axis</p>
@@ -812,11 +817,13 @@ export default function Controls({
         </div>
       </div>
 
-      {/* Rendering Controls */}
-      <div className={cn("bg-white/5 border border-white/10 rounded-xl p-5 flex flex-col shrink-0", pageMode === 'letters' && "hidden")}>
-        <h2 className="text-[10px] font-bold uppercase tracking-[0.2em] text-indigo-300 mb-5">Output Configuration</h2>
-        
-        <div className="flex flex-col gap-6">
+      <div className={cn("studio-output", pageMode === 'letters' && "hidden")}>
+        <h2 data-studio="output">Stage settings</h2>
+        <div className="studio-settings">
+          {modelStage ? <div data-spatial-section="Model background">{modelBackgroundControls}</div> : <SceneBackdropControls
+            showEnvironment={showEnvironment} onEnvironmentChange={setShowEnvironment}
+            sky={sky} onSkyChange={activeRenderer === 'webgl' ? setSky : undefined} showStarfield={showStarfield} onStarfieldChange={setShowStarfield} />}
+
           {/* Renderer Path */}
           <div className="space-y-3">
             <div className="flex justify-between items-center">
@@ -1139,10 +1146,6 @@ export default function Controls({
           </div>
           </>}
 
-          {modelStage ? <div data-spatial-section="Model background">{modelBackgroundControls}</div> : <SceneBackdropControls
-            showEnvironment={showEnvironment} onEnvironmentChange={setShowEnvironment}
-            showStarfield={showStarfield} onStarfieldChange={setShowStarfield} />}
-
           {!mftView && <>
           {/* 2D Line Width */}
           <div className="space-y-3 group">
@@ -1294,15 +1297,14 @@ export default function Controls({
           {/* Auto-Pilot Controls */}
           <div className="h-[1px] bg-white/5" />
           
-          <div className={cn("space-y-4", pageMode === 'audio' && "-order-1")}>
+          <div className="audio-settings">
             {/* AUDIO section: one master switch. Everything audio-specific
                 (source, meters, MIDI loader, audio shaders in the library)
                 exists only while this is on. The silent page hides it
                 entirely (hidden, not unmounted — the <audio> element's ref
                 must survive mode switches). */}
-            <div data-spatial-section="Audio and notes" className={cn(
-              "space-y-3 rounded-lg border p-3 transition-colors",
-              audioSync ? "border-indigo-400/30 bg-indigo-500/10" : "border-white/10 bg-white/[0.03]",
+            <div data-studio="music" data-spatial-section="Audio and notes" className={cn(
+              "space-y-4",
               pageMode === 'silent' && "hidden"
             )}>
               <div className="flex items-center justify-between group">
@@ -1503,7 +1505,6 @@ export default function Controls({
                         {modelStage && <div data-spatial-section="Models and channel mappings">{modelControls}</div>}
                         {noteSource === 'prism' && (
                           <div data-spatial-section="Prism canvas" className="mt-2 space-y-2.5 rounded-lg border border-fuchsia-400/20 p-2">
-                            {prismFlightControls}
                             <div className={cn("space-y-2.5", prismShape === 'glb' && "hidden")}>
                             <div>
                               <div className="text-xs font-semibold text-white/80">Prism Colour</div>
@@ -1614,6 +1615,7 @@ export default function Controls({
               />
             </div>
 
+            <div data-studio="output" className="space-y-4">
             {/* Shuffle order */}
             <div className="flex items-center justify-between group">
               <div>
@@ -1761,6 +1763,7 @@ export default function Controls({
             </div>
           </div>
 
+          </div>
           {/* Backup / restore */}
           <DataPorting />
 
@@ -1770,30 +1773,30 @@ export default function Controls({
       </div>
 
       {/* WebXR Vision Pro Immersive Section */}
-      <div className="space-y-4 p-5 bg-gradient-to-br from-indigo-950/40 via-violet-950/20 to-black/40 border border-indigo-500/30 rounded-xl shrink-0 backdrop-blur shadow-2xl">
+      <div data-studio="xr" className="space-y-4">
         <div className="flex justify-between items-center">
           <div>
-            <div className="text-xs font-semibold text-indigo-300">Cross-Headset Spatial 3D</div>
+            <h2>Spatial studio</h2>
             <div className="text-[8px] text-white/30 font-mono">WebXR stereoscopic modes</div>
           </div>
-          <div className="px-1.5 py-0.5 bg-indigo-500/20 rounded text-[7px] text-indigo-300 font-mono uppercase tracking-wider font-semibold">WebXR Enabled</div>
+          <div className="px-1.5 py-0.5 bg-indigo-500/20 rounded text-[7px] text-indigo-300 font-mono uppercase tracking-wider font-semibold">WebXR</div>
         </div>
         
         <div className="pt-1 flex flex-col gap-2.5">
           <button
             data-spatial-skip onClick={enterVRSpace}
-            disabled={rendererMode !== 'webgpu' && isVrSupported === false}
+            disabled={activeRenderer !== 'webgpu' && isVrSupported === false}
             className="w-full py-3 px-4 bg-gradient-to-r from-indigo-600 via-purple-700 to-pink-600 hover:from-indigo-500 hover:via-purple-600 hover:to-pink-500 border border-indigo-400/40 rounded-xl text-[10px] font-bold tracking-widest font-sans uppercase text-white shadow-2xl transition-all duration-300 flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            {rendererMode === 'webgpu' ? 'Switch to WebGL for full VR menus' : isVrSupported === null ? 'Checking Immersive Space' : isVrSupported ? 'Enter Immersive Space (VR)' : 'Immersive Space Unavailable'}
+            {activeRenderer === 'webgpu' ? 'Switch to WebGL for full VR menus' : isVrSupported === null ? 'Checking Immersive Space' : isVrSupported ? 'Enter Immersive Space (VR)' : 'Immersive Space Unavailable'}
           </button>
           
           <button
             data-spatial-skip onClick={enterPassthroughSpace}
-            disabled={rendererMode !== 'webgpu' && isArSupported === false && isVrSupported === false}
+            disabled={activeRenderer !== 'webgpu' && isArSupported === false && isVrSupported === false}
             className="w-full py-3 px-4 bg-gradient-to-r from-teal-600 via-emerald-700 to-cyan-600 hover:from-teal-500 hover:via-emerald-600 hover:to-cyan-500 border border-teal-400/40 rounded-xl text-[10px] font-bold tracking-widest font-sans uppercase text-white shadow-2xl transition-all duration-300 flex items-center justify-center gap-2 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            {rendererMode === 'webgpu' ? 'Switch to WebGL for Passthrough' : isArSupported === null || isVrSupported === null ? 'Checking Passthrough Support' : isArSupported ? 'Enter Passthrough Space (AR)' : isVrSupported ? 'Enter Spatial VR Fallback' : 'Passthrough Unavailable'}
+            {activeRenderer === 'webgpu' ? 'Switch to WebGL for Passthrough' : isArSupported === null || isVrSupported === null ? 'Checking Passthrough Support' : isArSupported ? 'Enter Passthrough Space (AR)' : isVrSupported ? 'Enter Spatial VR Fallback' : 'Passthrough Unavailable'}
           </button>
         </div>
 
@@ -1808,6 +1811,7 @@ export default function Controls({
         </div>
       </div>
 
+      </div>
       {xrActionMessage && (
         <div className="fixed bottom-8 left-1/2 z-50 w-[min(92vw,720px)] -translate-x-1/2 rounded-lg border border-cyan-300/35 bg-black/85 px-5 py-4 text-center text-sm font-semibold leading-snug text-cyan-50 shadow-2xl shadow-cyan-950/40 backdrop-blur">
           {xrActionMessage}

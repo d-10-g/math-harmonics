@@ -28,6 +28,26 @@ export interface MenuSection {
   items: MenuItem[];
   messages: string[];
 }
+// The bundled MSDF font has limited symbol coverage; keep decorative DOM
+// glyphs from turning into missing-glyph boxes in headset labels.
+export function menuLabel(label: string) {
+  return label
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[·—–]/g, " - ")
+    .replace(/[←‹◀⏴]/g, "<")
+    .replace(/[→▶⏵]/g, ">")
+    .replace(/❚❚/g, "II")
+    .replace(/[＋]/g, "+")
+    .replace(/[−]/g, "-")
+    .replace(/[×]/g, "x")
+    .replace(/[✓]/g, "[selected] ")
+    .replace(/[★]/g, "*")
+    .replace(/[♪✦]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const identities = new WeakMap<Element, number>();
 let nextIdentity = 1;
 function identity(element: Element) {
@@ -162,7 +182,7 @@ export function readSpatialMenus(document: Document): MenuSection[] {
             options: select
               ? Array.from(select.options).map((option) => ({
                   value: option.value,
-                  label: option.label,
+                  label: option.label || text(option),
                   disabled:
                     option.disabled ||
                     (option.parentElement instanceof HTMLOptGroupElement &&
@@ -222,4 +242,27 @@ export function stepMenuValue(item: MenuItem, direction: number) {
     Math.min(item.max, Number(item.value) + direction * item.step),
   );
   setMenuValue(item, String(Number(value.toFixed(8))));
+}
+
+const quickSections = ['Live scene', 'Scenes', 'Auto director', 'Flight FX', 'Flight camera',
+  'Flight channels', 'GLB flight channels', 'Prism canvas', 'Music folder', 'Audio and notes', 'Backdrop', 'Transport'];
+
+/** Put currently available performance actions before the general library.
+ * Preserve stable DOM identities and the remaining sections' original order. */
+export function orderSpatialMenus(sections: MenuSection[]) {
+  const rank = (section: MenuSection) => {
+    const key = section.label.replace(/^Controls · /, '');
+    const index = quickSections.indexOf(key);
+    return index < 0 ? quickSections.length : index;
+  };
+  return [...sections].sort((a, b) => rank(a) - rank(b));
+}
+
+export function searchSpatialMenus(sections: MenuSection[], query: string) {
+  const clean = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const terms = clean(query).trim().split(/\s+/);
+  return sections.flatMap(section => section.items.filter(item => {
+    const description = clean([item.label, item.value, ...item.options.map(option => option.label)].join(' '));
+    return terms.every(term => description.includes(term));
+  }));
 }

@@ -3761,8 +3761,44 @@ const AUDIO_REACTIVE_SHADER_PRESETS: ShaderPreset[] = [
   }
 ];
 
+// View-space reflections and fine, derivative-filtered growth lines. Also
+// handle ribbons and paths that have no normal attribute.
+function enamel(copper: boolean) {
+  return /* glsl */ `
+    uniform float time, uBass, uMid, uTreble;
+    varying vec3 vNormal, vViewPosition, vPosition;
+    void main() {
+      vec3 v = normalize(vViewPosition);
+      vec3 n = dot(vNormal,vNormal) > 0.001 ? normalize(vNormal) : v;
+      if (dot(n,v)<0.) n = -n;
+      vec3 r = reflect(-v,n);
+      float edge = pow(1.-clamp(dot(n,v),0.,1.),2.);
+      float light = .5+.5*dot(n,normalize(vec3(-.5,.8,.48)));
+      float phase = .45*time + .7*uBass;
+      float wave = .65*vPosition.z + sin(.67*vPosition.x + phase) + .6*cos(vPosition.y-phase);
+      float ink = .5+.5*sin(wave + r.x + 3.*edge + .45*uMid);
+      vec3 dark = ${copper ? 'vec3(.032,.125,.15)' : 'vec3(.075,.046,.29)'};
+      vec3 body = ${copper ? 'vec3(.05,.74,.62)' : 'vec3(.13,.76,.99)'};
+      vec3 rim = ${copper ? 'vec3(1.,.47,.13)' : 'vec3(1.,.24,.62)'};
+      vec3 glaze = mix(dark,body,ink);
+      glaze = mix(glaze,rim,.75*smoothstep(.05,1.,.5+.5*sin(wave-2.*r.y+phase)));
+      float bands = (wave + .7*r.z) * ${copper ? '8.' : '4.'};
+      float thread = pow(.5+.5*cos(bands),18.)*(1.-smoothstep(.35,2.6,fwidth(bands)));
+      float strip = exp(-95.*pow(abs(r.y-.33-.28*r.x),2.));
+      float spark = pow(max(0.,dot(r,normalize(vec3(-.58,.51,.8)))),32.);
+      vec3 color = glaze*(.28+light*.78) + rim*(edge*.82+thread*(.18+.25*uTreble));
+      color += vec3(1.,.96,.85)*(spark*.8+strip*.27+edge*.18);
+      gl_FragColor = vec4(color,1.);
+    }
+  `;
+}
+
 export const PRESET_SHADERS: ShaderPreset[] = [
   ...AUDIO_REACTIVE_SHADER_PRESETS,
+  { id: 'tidal-nacre', name: 'Tidal Nacre', category: 'Parameter-evolving shaders',
+    description: 'Pearlescent cyan and rose with fine glints along the folds.', opaque: true, fragmentShader: enamel(false) },
+  { id: 'verdigris', name: 'Verdigris', category: 'Coordinate-dependent shaders',
+    description: 'Copper filaments moving under green enamel.', opaque: true, fragmentShader: enamel(true) },
   ...R185_TSL_LAB_SHADER_PRESETS,
   ...BASE_PRESET_SHADERS.map(enhanceShaderPreset),
   ...ORGANIC_FLOW_SHADER_PRESETS,

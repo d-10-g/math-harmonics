@@ -12,20 +12,22 @@ import { normalizeFlightCameraStyle, normalizeFlightCameraEnergy } from '../src/
 import { readSpatialMenus } from '../src/lib/spatialMenu';
 import { parseMidi } from '../src/lib/midi';
 
-const defaults = flightLandingState({}), jelly = flightScene('cosmic-jelly');
-assert.deepEqual(flightLandingState({ audioSource: 'mft' }).prismEffects, flightScene('prism-bloom').effects);
+const defaults = flightLandingState({}), tide = flightScene('lumen-tide');
+assert.deepEqual(flightLandingState({ audioSource: 'mft' }).prismEffects, flightScene('lumen-tide').effects);
 assert.equal(defaults.noteSource, 'prism');
 assert.equal(defaults.prismShape, 'mixed');
-assert.deepEqual(defaults.prismChannels, jelly.channels);
-assert.deepEqual(defaults.prismEffects, jelly.effects);
+assert.deepEqual(defaults.prismChannels, tide.channels);
+assert.deepEqual(defaults.prismEffects, tide.effects);
 assert.equal(defaults.prismCameraFollow, true);
 assert.equal(defaults.prismCameraStyle, 'balanced');
 assert.equal(defaults.prismCameraEnergy, 1);
 assert.equal(defaults.prismAutoDirector, false, 'Automatic directing is an optional performance mode');
 assert.equal(defaults.prismAutoCast, false, 'Existing flights keep their chosen cast');
 assert.equal(defaults.prismCastStyle, 'ripple');
-assert.equal(defaults.showStarfield, false);
-assert.equal(defaults.webgpuLightingPreset, jelly.lighting);
+assert.equal(defaults.showStarfield, true);
+assert.equal(defaults.sky, 'polar');
+assert.equal(flightLandingState({ showEnvironment: true }).sky, 'classic');
+assert.equal(defaults.webgpuLightingPreset, tide.lighting);
 assert.equal(defaults.autoStyle, false, 'Formula auto-style cannot replace the landing scene');
 const preferences = { noteSource: 'formula' as const, prismCameraFollow: false, prismCameraStyle: 'orbit' as const,
   prismCameraEnergy: 0.65, showStarfield: true, showEnvironment: false, audioSource: 'mic' as const };
@@ -33,7 +35,7 @@ const returning = flightLandingState(preferences);
 for (const [key, value] of Object.entries(preferences)) assert.equal(returning[key], value, 'Saved settings and share links take precedence');
 assert.equal(flightLandingState({ showEnvironment: true }).showStarfield, false, 'Legacy backdrop preference never enables stars');
 defaults.prismChannels![0].material = 'gold';
-assert.deepEqual(flightLandingState({}).prismChannels, jelly.channels, 'Landing channels have independent ownership');
+assert.deepEqual(flightLandingState({}).prismChannels, tide.channels, 'Landing channels have independent ownership');
 assert.equal(normalizeFlightCameraStyle('edited'), 'balanced');
 assert.equal(normalizeFlightCameraEnergy(NaN), 1);
 assert.equal(normalizeFlightCameraEnergy(20), 2);
@@ -54,7 +56,7 @@ function elements(node: ReactNode): any[] {
   return [node, ...elements((node.props as any).children)];
 }
 let changedSky: boolean | undefined, changedDome: boolean | undefined;
-const props = { showEnvironment: true, onEnvironmentChange: (value: boolean) => { changedDome = value; },
+const props = { sky: 'polar' as const, onSkyChange() {}, showEnvironment: true, onEnvironmentChange: (value: boolean) => { changedDome = value; },
   showStarfield: false, onStarfieldChange: (value: boolean) => { changedSky = value; } };
 const tree = SceneBackdropControls(props);
 elements(tree).find(element => element.props['aria-label'] === 'Starfield')!.props.onClick();
@@ -74,6 +76,8 @@ const renderMenus = (follow: boolean, style: 'balanced' | 'cinematic') => {
   return readSpatialMenus(window.document as unknown as Document).flatMap(section => section.items);
 };
 let items = renderMenus(true, 'cinematic');
+assert.deepEqual(items.find(item => item.label === 'Sky')!.options.map(o => o.value), ['polar','ember','lagoon','classic']);
+assert.equal(items.find(item => item.label === 'Sky')!.value, 'polar');
 assert.equal(items.find(item => item.label === 'Starfield')!.active, false);
 assert.equal(items.find(item => item.label === 'Cosmos backdrop')!.active, true);
 assert.equal(items.find(item => item.label === 'Camera follow style')!.options.length, 4);
@@ -84,4 +88,4 @@ assert.equal(items.find(item => item.label === 'Camera musical energy')!.disable
 items = renderMenus(true, 'balanced');
 assert.equal(items.find(item => item.label === 'Camera musical energy')!.disabled, true);
 await window.happyDOM.close();
-console.log('PASS: Mars assets, Cosmic Jelly landing, saved/share precedence, independent starfield/backdrop state, camera styles, and exact shared VR controls.');
+console.log('PASS: Mars assets, Lumen Tide landing, saved/share precedence, independent starfield/backdrop state, camera styles, and exact shared VR controls.');

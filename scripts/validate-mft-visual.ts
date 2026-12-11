@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exampleFolder, exampleScore, exampleTrack } from '../src/mft/example';
+import { createWeaveSignal, sampleWeaveSignal } from '../src/lib/harmonicWeave';
 import { parseMidi } from '../src/lib/midi';
 import { openTimeline } from '../src/mft/recording';
 import { combineFlightScores, prepareMftFlightScore } from '../src/mft/flightData';
@@ -71,6 +72,27 @@ export async function validateMftVisual(scratch: string, kit: string) {
     assert.deepEqual(rebuilt.notes, measured.notes, 'Cold preparation reproduces all events including their durations');
 
     const combined = combineFlightScores(measured, score);
+    const visual = await prepareMftFlightScore(example, 'visual');
+    const cloth = createWeaveSignal();
+    for (const input of [combined, visual, measured]) {
+      const data = buildPrismScore(input, 1, false, 'pitch')!;
+      for (const t of [12, 21.5, 2.314, 12]) {
+        const row = example.sampleVisual(t, input === visual ? 'visual' : 'causal');
+        assert.deepEqual(input.measurement!(t), row);
+        sampleWeaveSignal(data, input, t, cloth);
+        assert.deepEqual(cloth.pitch, new Float32Array(row.chroma));
+        assert.deepEqual(cloth.bands.toArray(), row.levels);
+        assert.equal(cloth.detail.x, Math.max(...row.attacks));
+        assert.equal(cloth.detail.z, row.eventPulse);
+        assert.ok(Math.abs(cloth.space.x - (row.balance ?? 0)) < 1e-6);
+        assert.ok([...cloth.detail.toArray(), ...cloth.space.toArray()].every(Number.isFinite));
+      }
+    }
+    const midiData = buildPrismScore(score, 1, false, 'pitch')!;
+    sampleWeaveSignal(midiData, score, 12, cloth);
+    assert.ok(cloth.pitch.some(value => value > 0));
+    sampleWeaveSignal(midiData, score, -1, cloth);
+    assert.ok(cloth.pitch.every(value => value === 0) && cloth.detail.length() === 0, 'No stale energy on rewind');
     const playedMidi = score.notes.filter(n => n.time < example.durationSeconds);
     assert.equal(combined.notes.filter(n => n.source === 'mft').length, measured.notes.length);
     assert.equal(combined.notes.filter(n => !n.source).length, playedMidi.length);

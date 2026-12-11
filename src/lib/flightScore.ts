@@ -1,3 +1,4 @@
+import type { MftVisualFrame } from '../mft/visualSignals';
 import type { MidiControl } from './midi';
 
 /** A timed visual cue. Pitch (0–127) places the cue in the flight and velocity
@@ -21,6 +22,8 @@ export interface FlightEvent {
  * already satisfies this interface. Only a score with an authored MIDI stream
  * supplies quarter-note beats, instrument programs or MIDI controllers. */
 export interface FlightScore {
+  /** Direct playhead sample, independent of the sparser visual event lanes. */
+  measurement?: (time: number) => MftVisualFrame;
   notes: FlightEvent[];
   duration: number;
   beats: number[];

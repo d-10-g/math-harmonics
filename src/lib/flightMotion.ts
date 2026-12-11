@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import type { FlightEffectsSettings, FlightMotion } from './flightEffects';
+import { FLIGHT_MOTIONS, type FlightEffectsSettings, type FlightMotion } from './flightEffects';
 
-const MOTIONS: readonly FlightMotion[] = ['none', 'orbit', 'vortex', 'wave', 'breathe', 'helix', 'butterfly'];
+const MOTIONS: readonly FlightMotion[] = FLIGHT_MOTIONS.map(([id]) => id);
 export const flightMotionIndex = (motion: FlightMotion | undefined) => Math.max(0, MOTIONS.indexOf(motion ?? 'none'));
 const bounded = (value: number | undefined, maximum: number, fallback = 0) =>
   Number.isFinite(value) ? THREE.MathUtils.clamp(value!, 0, maximum) : fallback;
@@ -52,6 +52,14 @@ export function sampleFlightMotion(birth: number, hue: number, time: number,
     // to the turn. No velocity integration is needed to reverse a seek.
     out.offset.set(Math.sin(phase) * 0.95, Math.sin(phase * 2) * 0.44, Math.cos(phase) * 0.25).multiplyScalar(a);
     out.rotation.set(Math.cos(phase * 2) * 0.18 * a, Math.sin(phase) * 0.22 * a, Math.cos(phase) * 0.42 * a);
+  } else if (motion === 7) {
+    const wave = phase * 0.7;
+    out.offset.set(Math.sin(wave) * .8, Math.sin(wave * 2) * .26, Math.cos(wave) * .52).multiplyScalar(a);
+    out.rotation.set(Math.sin(wave) * .18 * a, Math.cos(wave) * .28 * a, Math.cos(wave * 2) * .32 * a);
+  } else if (motion === 8) {
+    const turn = phase * .5, radius = .58 + .34 * Math.cos(5 * turn);
+    out.offset.set(Math.cos(turn) * radius, Math.sin(turn) * radius, .38 * Math.sin(5 * turn)).multiplyScalar(a);
+    out.rotation.set(.22 * a * Math.sin(turn), .36 * a * Math.sin(2 * turn), .42 * a * Math.cos(turn));
   }
   const sx = 1 + 0.22 * morph * Math.sin(phase * 1.2) * envelope;
   const sy = 1 + 0.28 * morph * Math.cos(phase) * envelope;
@@ -126,6 +134,14 @@ void flightDeform(inout vec3 p, inout vec3 n, float birth, float hue) {
   } else if (uFlightMotion > 5.5 && uFlightMotion < 6.5) {
     offset = vec3(sin(phase) * 0.95, sin(phase * 2.0) * 0.44, cos(phase) * 0.25) * a;
     angles = vec3(cos(phase * 2.0) * 0.18 * a, sin(phase) * 0.22 * a, cos(phase) * 0.42 * a);
+  } else if (uFlightMotion > 6.5 && uFlightMotion < 7.5) {
+    float wave = phase * .7;
+    offset = vec3(sin(wave) * .8, sin(wave * 2.0) * .26, cos(wave) * .52) * a;
+    angles = vec3(sin(wave) * .18, cos(wave) * .28, cos(wave * 2.0) * .32) * a;
+  } else if (uFlightMotion > 7.5 && uFlightMotion < 8.5) {
+    float turn = phase * .5, radius = .58 + .34 * cos(5.0 * turn);
+    offset = vec3(cos(turn) * radius, sin(turn) * radius, .38 * sin(5.0 * turn)) * a;
+    angles = vec3(.22 * sin(turn), .36 * sin(2.0 * turn), .42 * cos(turn)) * a;
   }
   float sx = 1.0 + 0.22 * uFlightMorph * sin(phase * 1.2) * envelope;
   float sy = 1.0 + 0.28 * uFlightMorph * cos(phase) * envelope;

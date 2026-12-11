@@ -236,7 +236,7 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
         <span className="mt-1 block text-[11px] leading-relaxed text-indigo-100/70">
           {view === 'fan' && 'Twelve blades show pitch-class energy. The three ribbons trace bass, midrange and treble.'}
           {view === 'landscape' && 'Height shows pitch-class strength. At the start, preview the opening passage. Press Play to follow its history.'}
-          {view === 'flight' && 'Pitch-class accents and bass, midrange and treble attacks drive the Prism flight studio below.'}
+          {view === 'flight' && 'Choose Scenes, Motion or Cast to shape the flight. Harmonic weave follows all twelve pitch classes and the recording’s stereo image.'}
           {driver === 'both' && (view === 'flight' ? ' MIDI notes join the same flight and appear in the score strip.' : ' The foreground strip follows notes from the MIDI score.')}
         </span>
       </label>}

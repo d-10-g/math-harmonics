@@ -1,8 +1,19 @@
 # Harmonic.OS — Math Harmonics Visualizer
 
-An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **Meta Quest** (WebXR). 271 formulas — parametric curves, true (p,q) surfaces (Klein bottle, supershapes, seashells), attractor-inspired families — rendered through 380+ GLSL shaders, 23 physical material profiles, and 10 light rigs, with audio-reactive visuals driven by live microphone analysis.
+An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **Meta Quest** (WebXR). 272 formulas — parametric curves, true (p,q) surfaces (Klein bottle, supershapes, seashells), attractor-inspired families — rendered through 380+ GLSL shaders, 23 physical material profiles, and 10 light rigs, with audio-reactive visuals driven by live microphone analysis.
 
 **Live:** https://d-10-g.github.io/math-harmonics/
+
+## v2.28.0 — Lumen Tide and Coral Spiral
+
+[Fly through Holst’s *Mars* in Lumen Tide](https://d-10-g.github.io/math-harmonics/?mode=audio#asrc=midi&scene=lumen-tide&sky=polar&env=1&sf=1) or [try Coral Spiral under an ember sky](https://d-10-g.github.io/math-harmonics/?mode=audio#asrc=midi&scene=coral-spiral&sky=ember&env=1&sf=1). A first visit opens Lumen Tide. The ordinary home link honors saved settings. If the browser starts a muted preview, press **Unmute**.
+
+- **Scenes** has 18 illustrated choices. Use the arrows over the stage, the left and right keys, or **Shuffle** to explore them while the piece plays. **Auto director** changes the show with the music. **H** toggles the studio, **F** switches full screen, and **Space** plays or pauses.
+- **Motion** adds Rolling tide and Rose orbit. Turn **Harmonic weave** from zero to 200% to surround the notes with pleated light. The ribbon follows the playhead, including pauses and backward seeks. In MIDI mode twelve regions of the ribbon respond to the pitch classes, registers and attacks of the score.
+- **Music** opens the library and music folder timeline. In **Prism flight**, MFT and Both sample the recording at the selected alignment. The weave follows twelve chroma strengths, low/mid/high energy and attacks. When available, stereo balance shifts the ribbon, width opens it, harmonic motion changes its depth, and spectral brightness, flatness and acoustic events change the highlights. Both keeps the companion MIDI notes on the same clock. [Download MFT Kit 1.4.0](https://d-10-g.github.io/math-harmonics/MFT-Kit.zip) to prepare a recording offline.
+- **Cast** adds closed rosette and fluted shell meshes. Spectral highlights track the growing surfaces. Ernie and Kira lead with one ear, turn their heads, flex their hind legs and settle their tails over the existing animation clips.
+- In WebGL, **Stage** offers Polar night, Ember horizon, Moonlit lagoon and the studio dome, with a separate starfield switch. **Silent** opens an editable formula studio. Try [Tidal Lotus in Tidal Nacre](https://d-10-g.github.io/math-harmonics/?mode=silent#f=surf-lotus&s=tidal-nacre&mat=auto&d3=1&r=webgl) and the copper-green **Verdigris** shader.
+- **VR** shares the studio controls and ranges. Search across menus and choices, jump straight to scene and effect controls, resize or swap the console, and choose **Fold** or press the right controller’s **B** button for a compact transport. New headset sessions default to a steady view with manual rotation. The sky stays still in VR and clears for passthrough. Desktop console previews and browser checks cover the shared controls. Comfort and performance on physical headsets still need testing.
 
 ## v2.27.0 — One Prism flight studio for MIDI and recordings
 

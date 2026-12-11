@@ -87,7 +87,7 @@ export async function prepareMftFlightScore(timeline: MftVisualTimeline, alignme
     previous = row;
   }
   signal?.throwIfAborted();
-  const score: FlightScore = { notes, duration, beats: [], programs: {}, controls: [], channelLabels: laneLabels };
+  const score: FlightScore = { measurement: time => timeline.sampleVisual(time, alignment), notes, duration, beats: [], programs: {}, controls: [], channelLabels: laneLabels };
   scoreCache.set(timeline, { ...scoreCache.get(timeline), [alignment]: score });
   return score;
 }
@@ -127,6 +127,6 @@ export function combineFlightScores(acoustic: FlightScore, midi: ParsedMidi): Fl
       ai++;
     }
   }
-  return { notes, duration, beats: midi.beats.filter(t => t <= duration),
+  return { measurement: acoustic.measurement, notes, duration, beats: midi.beats.filter(t => t <= duration),
     controls: midi.controls.filter(c => c.time <= duration), programs: midi.programs, channelLabels };
 }

@@ -120,6 +120,19 @@ export function createCatPoseLayer(model: THREE.Object3D): CatPoseLayer | null {
       rotate(`front_${support}` as CatBoneName, -.025 * accent);
       rotate('spine', 0, 0, -.02 * left * accent);
       if (groom) rotate('head', .12 * accent, .08 * left * accent);
+      // The leading ear catches a note first, then the head and shoulders
+      // follow. The hind legs flex against the dip. Keep the envelopes zero
+      // at both ends so pooled rigs settle without a release discontinuity.
+      const progress = THREE.MathUtils.clamp(phase, 0, 1);
+      const listen = Math.sin(Math.PI * Math.min(1, progress * 2.6)) ** 2 * w;
+      const settle = Math.sin(Math.PI * Math.max(0, (progress - .28) / .72)) ** 2 * w;
+      rotate(`ear_${lead}`, -.15 * listen, .12 * left * listen);
+      rotate(`ear_${support}`, -.08 * accent, -.07 * left * accent);
+      rotate('head', -.055 * listen + .04 * settle, .13 * left * accent, -.04 * left * settle);
+      rotate('spine', .038 * settle, .035 * left * settle);
+      rotate('back_L', -.045 * settle); rotate('back_R', -.045 * settle);
+      rotate('paw_back_L', .042 * settle); rotate('paw_back_R', .042 * settle);
+      rotate('tail_3', .08 * settle, 0, -.12 * left * settle);
       // Slow blinks occasionally soften the stare. Absolute score time means
       // paused playback is still, and seeking reproduces exactly the same cat.
       const blinkPhase = ((t + identity * .37) % 5.7 + 5.7) % 5.7;

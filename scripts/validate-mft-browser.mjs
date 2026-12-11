@@ -211,19 +211,42 @@ async function verify(debug, folder) {
     assert.equal(await js(`${driver}.value`), expectedDriver);
   };
   const studioOptions = () => js(`JSON.stringify({
-    showcases:[...document.querySelectorAll('[data-spatial-section="Flight FX"] button[aria-label]')].map(b=>b.ariaLabel),
+    showcases:[...document.querySelectorAll('[data-spatial-section="Scenes"] .scene-grid button[aria-label]')].map(b=>b.ariaLabel),
     effects:[...document.querySelectorAll('[data-spatial-section="Flight FX"] input')].map(i=>[i.ariaLabel,i.min,i.max,i.step]),
     shapes:[...${shape}.options].map(o=>o.value),
     finishes:[...${control('Prism surface')}.options].map(o=>o.value),
     cameras:[...${control('Camera follow style')}.options].map(o=>o.value)
   })`);
   const measuredStudio = JSON.parse(await studioOptions());
-  assert.equal(measuredStudio.showcases.length, 16);
+  assert.equal(measuredStudio.showcases.length, 18);
   assert.ok(measuredStudio.effects.length >= 13);
-  assert.deepEqual(measuredStudio.shapes, ['spectrum','sphere','crystal','torus','knot','mesh','glb','mixed']);
+  assert.deepEqual(measuredStudio.shapes, ['spectrum','sphere','crystal','torus','knot','rosette','shell','mesh','glb','mixed']);
   for (const label of [...measuredStudio.showcases, ...measuredStudio.effects.map(([label]) => label)]) {
     assert.ok(await js(`!!(${xrItem(label)})`), 'Missing from VR menu: ' + label);
   }
+  const showTab = async (tab, visibleLabel) => {
+    const button = `[...document.querySelectorAll('.studio-nav button')].find(b=>b.textContent===${JSON.stringify(tab)})`;
+    await js(`${button}.click()`);
+    await wait(`${button}.ariaPressed==='true' && ${control(visibleLabel)}.getClientRects().length > 0`, tab + ' panel');
+  };
+  await showTab('Scenes', 'Lumen Tide');
+  await xrClick('Lumen Tide');
+  await showTab('Motion', 'Flight weave');
+  assert.deepEqual(measuredStudio.effects.find(([label]) => label === 'Flight weave'), ['Flight weave','0','2','0.05']);
+  const weave = await frame();
+  await xrSet('Flight weave', '0.2');
+  assert.ok(difference(weave, await frame()) > 1, 'Changing a nonzero gain must reach the live shader');
+  await xrSet('Flight weave', '0');
+  assert.ok(difference(weave, await frame()) > 1, 'Turning off the weave must change the paused flight');
+  await showTab('Stage', 'Sky');
+  await xrSet('Sky', 'ember');
+  const ember = await frame();
+  await xrSet('Sky', 'lagoon');
+  assert.ok(difference(ember, await frame()) > 1, 'The sky must visibly change');
+  await xrSet('Sky', 'polar');
+  await showTab('Scenes', 'Coral Spiral');
+  await xrClick('Coral Spiral');
+  await checkTransport('mft');
   await xrClick('Prism Bloom');
   await checkTransport('mft');
   const flight = await frame();
@@ -290,8 +313,8 @@ async function verify(debug, folder) {
   const director = control('Flight auto director');
   if (!(await js(`${director}.checked`))) await xrClick('Flight auto director');
   if (!(await js(`${control('Flight auto cast')}.checked`))) await xrClick('Flight auto cast');
-  const status = element('[data-spatial-section="Flight camera"] [role="status"]');
-  await wait(`/Phrase [0-9]+/.test(${status}?.textContent) && !!document.querySelector('[data-spatial-section="Flight camera"] [data-spatial-status]')`, 'measured director and cast');
+  const status = element('[data-spatial-section="Auto director"] [role="status"]');
+  await wait(`/Phrase [0-9]+/.test(${status}?.textContent) && !!document.querySelector('[data-spatial-section="Auto director"] [data-spatial-status]')`, 'measured director and cast');
   const duration = await js(`${audio}.duration`);
   if (duration > 40) {
     const initialPhrase = await js(`${status}.textContent.match(/Phrase [0-9]+/)[0]`);
@@ -330,7 +353,7 @@ async function verify(debug, folder) {
   await wait(`${control('Audio source')}?.value === 'midi' && !!${shape}`, 'standalone MIDI Prism studio');
   assert.deepEqual(JSON.parse(await studioOptions()), measuredStudio, 'MFT and standalone MIDI must expose identical studio choices and ranges');
   assert.deepEqual(errors, []);
-  console.log(`PASS ${await js('document.title')} · ${track} · folder chooser, landscape, fan, shared flight, 16 showcases, six looks, channel cast, FX, XR controls, director${score ? ', MIDI and Both' : ''}`);
+  console.log(`PASS ${await js('document.title')} · ${track} · folder chooser, landscape, fan, shared flight, 18 showcases, six looks, channel cast, FX, XR controls, director${score ? ', MIDI and Both' : ''}`);
 }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'mft-browser-'));

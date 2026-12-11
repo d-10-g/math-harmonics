@@ -28,7 +28,7 @@ export const DEFAULT_XR_VISUAL_TRANSFORM = {
   yaw: 0,
   pitch: 0,
   roll: 0,
-  autoRotate: true
+  autoRotate: false
 };
 
 export type XRVisualTransform = typeof DEFAULT_XR_VISUAL_TRANSFORM;

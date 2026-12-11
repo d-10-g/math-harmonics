@@ -1,11 +1,19 @@
-export default function SceneBackdropControls({ showEnvironment, onEnvironmentChange, showStarfield, onStarfieldChange }: {
+import { SKIES, type Sky } from '../lib/skies';
+export default function SceneBackdropControls({ sky, onSkyChange, showEnvironment, onEnvironmentChange, showStarfield, onStarfieldChange }: {
+  sky?: Sky; onSkyChange?: (value: Sky) => void;
   showEnvironment: boolean; onEnvironmentChange: (value: boolean) => void;
   showStarfield: boolean; onStarfieldChange: (value: boolean) => void;
 }) {
   return <div data-spatial-section="Backdrop" className="space-y-4">
+    {onSkyChange && <label className="block text-xs text-white/80">Sky
+      <select aria-label="Sky" className="mt-2 w-full rounded-lg border border-white/15 bg-slate-950 p-2"
+        value={sky} disabled={!showEnvironment} onChange={event => onSkyChange(event.target.value as Sky)}>
+        {SKIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>}
     {([
-      ['Cosmos backdrop', 'Rig-tinted dome (3D)', showEnvironment, onEnvironmentChange],
-      ['Starfield', 'Independent of scenes · off by default', showStarfield, onStarfieldChange],
+      ['Cosmos backdrop', 'Show the sky in 3D', showEnvironment, onEnvironmentChange],
+      ['Starfield', 'Keep stars across scene changes', showStarfield, onStarfieldChange],
     ] as const).map(([label, hint, active, change]) => <div key={label} className="flex items-center justify-between gap-3 group">
       <div>
         <div className="text-xs font-semibold text-white/80 group-hover:text-white">{label}</div>

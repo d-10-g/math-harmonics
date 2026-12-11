@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Container, Root, Text } from '@react-three/uikit';
 import { useXR, useXRInputSourceState } from '@react-three/xr';
 import { Formula, FormulaGeometryMode, ShaderPreset } from '../constants';
+import { menuLabel } from '../lib/spatialMenu';
 import SpatialMenus from './SpatialMenus';
 import {
   GEOMETRY_MODES,
@@ -24,13 +25,13 @@ import {
 // fire on pointer-down: with gaze-and-pinch input the gaze drifts between
 // pinch-down and pinch-up, which eats press+release clicks.
 
-const ACCENT = '#818cf8';
-const ACCENT_STRONG = '#6366f1';
+const ACCENT = '#99f5e3';
+const ACCENT_STRONG = '#116e6b';
 const PANEL_BG = '#0b0e1a';
 const ROW_BG = '#161b2e';
 const ROW_HOVER = '#232a45';
 const OK = '#34d399';
-const TEXT_DIM = '#8b93b8';
+const TEXT_DIM = '#b8c3df';
 
 function ConsoleButton({
   label,
@@ -65,7 +66,7 @@ function ConsoleButton({
       }}
     >
       <Text fontSize={fontSize} fontWeight="medium" color="#f4f6ff">
-        {label}
+        {menuLabel(label)}
       </Text>
     </Container>
   );
@@ -88,7 +89,7 @@ function ConsoleToggle({ label, value, onTap }: { label: string; value: boolean;
         onTap();
       }}
     >
-      <Text fontSize={12} color="#e7eaff">{label}</Text>
+      <Text fontSize={12} color="#e7eaff">{menuLabel(label)}</Text>
       <Text fontSize={12} fontWeight="bold" color={value ? OK : TEXT_DIM}>{value ? 'ON' : 'OFF'}</Text>
     </Container>
   );
@@ -109,7 +110,7 @@ function Stepper({
     <Container flexDirection="row" gap={6} alignItems="center">
       <ConsoleButton label="−" width={40} onTap={onDec} />
       <Container flexGrow={1} height={34} borderRadius={8} backgroundColor="#080b14" justifyContent="center" alignItems="center" flexDirection="column">
-        <Text fontSize={10} color={TEXT_DIM}>{label}</Text>
+        <Text fontSize={10} color={TEXT_DIM}>{menuLabel(label)}</Text>
         <Text fontSize={12} fontWeight="bold" color="#ffffff">{value}</Text>
       </Container>
       <ConsoleButton label="+" width={40} onTap={onInc} />
@@ -163,6 +164,8 @@ export interface SpatialConsoleProps {
   midiActive?: boolean;
   midiName?: string | null;
   musicPlaying?: boolean;
+  musicRef?: React.RefObject<HTMLMediaElement | null>;
+  onStepScene?: (direction: number) => void;
   onToggleMusic?: () => void;
   onSeekMusic?: (deltaSeconds: number) => void;
   getMusicTime?: () => { time: number; duration: number };
@@ -198,7 +201,19 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
   const leftController = useXRInputSourceState('controller', 'left');
   const rightController = useXRInputSourceState('controller', 'right');
   const hasControllers = Boolean(leftController || rightController);
-  const hudScale = hasControllers ? 1 : 1.3;
+  const [compact, setCompact] = useState(false);
+  const [sizeIndex, setSizeIndex] = useState(1);
+  const hudScale = (hasControllers ? 1 : 1.12) * [.82, 1, 1.2][sizeIndex];
+  const priorB = useRef(false);
+  const [muted, setMuted] = useState(false);
+  useEffect(() => {
+    const media = props.musicRef?.current;
+    if (!media || !props.midiActive) return;
+    const read = () => setMuted(media.muted);
+    read();
+    media.addEventListener('volumechange', read);
+    return () => media.removeEventListener('volumechange', read);
+  }, [props.musicRef, props.midiActive]);
 
   const [activeTab, setActiveTab] = useState<ConsoleTab>('menus');
   const [musicTimeLabel, setMusicTimeLabel] = useState('0:00 / 0:00');
@@ -221,11 +236,14 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
   const { camera } = useThree();
   const previewDirection = useRef(new THREE.Vector3());
   useFrame(() => {
+    const b = !!session && !!rightController?.inputSource.gamepad?.buttons[5]?.pressed;
+    if (b && !priorB.current) setCompact(previous => !previous);
+    priorB.current = b;
     if (!props.preview || session || !groupRef.current) return;
     camera.getWorldDirection(previewDirection.current);
     groupRef.current.position.copy(camera.position).addScaledVector(previewDirection.current, 1.6);
     groupRef.current.quaternion.copy(camera.quaternion);
-    groupRef.current.scale.setScalar(1);
+    groupRef.current.scale.setScalar(.98 * [.82, 1, 1.2][sizeIndex]);
   });
   const { preview } = props;
   const visible = !!session || !!preview;
@@ -269,19 +287,19 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
     : props.currentGeometryMode.toUpperCase();
 
   const tabs: Array<{ key: ConsoleTab; label: string }> = [
-    { key: 'menus', label: 'ALL 2D MENUS' },
+    { key: 'menus', label: 'ALL MENUS' },
     { key: 'view', label: 'SPATIAL VIEW' },
     { key: 'music', label: 'QUICK MUSIC' },
     { key: 'control', label: 'SESSION' }
   ];
 
   const groupPosition: [number, number, number] = session ? hudPosition : [0, 0, 12];
-  const groupScale = session ? hudScale : 9;
-  const groupRotation: [number, number, number] = session ? [-Math.PI / 28, Math.PI / 5, 0] : [0, 0, 0];
+  const groupScale = session ? hudScale : 1;
+  const groupRotation: [number, number, number] = session ? [-Math.PI / 28, Math.atan2(-hudPosition[0], -hudPosition[2]), 0] : [0, 0, 0];
 
   const helpLine = hasControllers
-    ? 'STICK MOVES YOU · TRIGGER-DRAG MOVES THE VISUAL · TWO TRIGGERS SCALE & TURN'
-    : 'ONE PINCH DRAGS THE VISUAL · TWO-HAND PINCH SCALES & TURNS · DRAG TOP BAR TO MOVE PANEL';
+    ? 'B FOLDS THE MENU  /  TRIGGER DRAGS  /  TWO TRIGGERS SCALE AND TURN'
+    : 'PINCH TO DRAG THE VISUAL  /  TWO HANDS TO TURN AND SCALE';
 
   return (
     <group
@@ -302,9 +320,10 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
         gap={10}
         width={520}
       >
-        {/* Grab bar */}
+        <Container flexDirection="row" gap={6}>
         <Container
-          height={22}
+          flexGrow={1}
+          height={34}
           borderRadius={11}
           backgroundColor={isDragging ? '#14b8a6' : '#1d2440'}
           hover={{ backgroundColor: '#2b3560' }}
@@ -313,17 +332,30 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
           onPointerDown={handleGrabDown}
         >
           <Text fontSize={10} color={isDragging ? '#022c26' : TEXT_DIM} fontWeight="bold">
-            HARMONIC.OS SPATIAL CONSOLE — DRAG ME
+            HARMONIC.OS  /  DRAG TO MOVE
           </Text>
         </Container>
 
-        {/* Tabs */}
+        <ConsoleButton width={72} label={['82%', '100%', '120%'][sizeIndex]}
+          onTap={() => setSizeIndex((sizeIndex + 1) % 3)} />
+        <ConsoleButton width={82} label="SWAP" onTap={() => setHudPosition(([x,y,z]) => [-x,y,z])} />
+        <ConsoleButton width={82} label={compact ? 'EXPAND' : 'FOLD'} tone="accent" onTap={() => setCompact(!compact)} />
+        </Container>
+
+        {compact ? <Container flexDirection="row" gap={8}>
+          {props.onStepScene && <ConsoleButton grow label="< SCENE" onTap={() => props.onStepScene?.(-1)} />}
+          <ConsoleButton grow tone="ok" label={props.isPlaying ? 'PAUSE' : 'PLAY'} onTap={props.onTogglePlay} />
+          {props.onStepScene && <ConsoleButton grow label="SCENE >" onTap={() => props.onStepScene?.(1)} />}
+          <ConsoleButton grow label="RESET VIEW" onTap={() => {
+            setTransform(() => DEFAULT_XR_VISUAL_TRANSFORM); props.onResetXRViewer?.();
+          }} />
+        </Container> : <>
         <Container flexDirection="row" gap={6}>
           {tabs.map((tab) => (
             <Container
               key={tab.key}
               flexGrow={1}
-              height={30}
+              height={38}
               borderRadius={8}
               backgroundColor={activeTab === tab.key ? ACCENT_STRONG : ROW_BG}
               hover={{ backgroundColor: activeTab === tab.key ? ACCENT_STRONG : ROW_HOVER }}
@@ -334,7 +366,7 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
                 setActiveTab(tab.key);
               }}
             >
-              <Text fontSize={10.5} fontWeight="bold" color={activeTab === tab.key ? '#ffffff' : TEXT_DIM}>
+              <Text fontSize={12} fontWeight="bold" color={activeTab === tab.key ? '#ffffff' : TEXT_DIM}>
                 {tab.label}
               </Text>
             </Container>
@@ -349,7 +381,7 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
             <Container flexDirection="column" gap={2} backgroundColor="#080b14" borderRadius={10} padding={10}>
               <Text fontSize={10.5} color={TEXT_DIM}>NOW PLAYING</Text>
               <Text fontSize={13.5} fontWeight="bold" color="#ffffff">
-                {(props.libraryName ?? props.midiName ?? 'No score loaded — pick a piece').slice(0, 46)}
+                {menuLabel(props.libraryName ?? props.midiName ?? 'No score loaded — pick a piece').slice(0, 46)}
               </Text>
               <Text fontSize={11} color={ACCENT}>{props.midiActive ? musicTimeLabel : 'Load from the piece buttons below'}</Text>
             </Container>
@@ -362,6 +394,10 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
                 onTap={props.onToggleMusic}
               />
               <ConsoleButton grow label="10s ⏵" onTap={() => props.onSeekMusic?.(10)} />
+              {props.midiActive && <ConsoleButton grow tone="accent" label={muted ? 'UNMUTE' : 'MUTE'} onTap={() => {
+                const media = props.musicRef?.current;
+                if (media) media.muted = !media.muted;
+              }} />}
             </Container>
             <Container flexDirection="row" gap={8}>
               <ConsoleButton grow tone="accent" label="◀ PIECE" onTap={() => props.onCycleLibrary?.(-1)} />
@@ -375,7 +411,7 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
               />
             </Container>
             <Container height={18} justifyContent="center" alignItems="center">
-              <Text fontSize={9.5} color={TEXT_DIM}>A = PLAY / PAUSE · X / Y = PREVIOUS / NEXT PIECE</Text>
+              <Text fontSize={9.5} color={TEXT_DIM}>A = PLAY / PAUSE  /  X / Y = PREVIOUS / NEXT PIECE</Text>
             </Container>
           </Container>
         )}
@@ -385,8 +421,8 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
           <Container flexDirection="column" gap={8}>
             <Container flexDirection="column" gap={2} backgroundColor="#080b14" borderRadius={10} padding={10}>
               <Text fontSize={11} color={TEXT_DIM}>FORMULA</Text>
-              <Text fontSize={15} fontWeight="bold" color="#ffffff">{props.formula.name}</Text>
-              <Text fontSize={11} color={ACCENT}>{props.shader.name}</Text>
+              <Text fontSize={15} fontWeight="bold" color="#ffffff">{menuLabel(props.formula.name)}</Text>
+              <Text fontSize={11} color={ACCENT}>{menuLabel(props.shader.name)}</Text>
             </Container>
             <Container flexDirection="row" gap={8}>
               <ConsoleButton grow tone={props.isPlaying ? 'warn' : 'ok'} label={props.isPlaying ? '❚❚ PAUSE' : '▶ PLAY'} onTap={props.onTogglePlay} />
@@ -446,8 +482,9 @@ export default function SpatialConsole(props: SpatialConsoleProps) {
         )}
 
         <Container height={18} justifyContent="center" alignItems="center">
-          <Text fontSize={8.5} color={TEXT_DIM}>{helpLine}</Text>
+          <Text fontSize={10} color={TEXT_DIM}>{helpLine}</Text>
         </Container>
+        </>}
       </Root>
     </group>
   );

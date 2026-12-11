@@ -12,7 +12,7 @@ const mars = parseMidi(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + b
 const plan = createFlightAutoPlan(mars);
 assert.deepEqual(plan, createFlightAutoPlan(mars), 'The same score creates the same complete performance');
 assert(Object.isFrozen(plan) && Object.isFrozen(plan.sections) && plan.sections.every(Object.isFrozen));
-assert.equal(plan.sections[0].scene, 'cosmic-jelly', 'The opening complements the current landing look');
+assert.equal(plan.sections[0].scene, 'lumen-tide', 'The opening complements the current landing look');
 assert.equal(plan.sections[0].camera, 'cinematic');
 assert(plan.sections.length >= 9 && plan.sections.length <= 20, 'Mars has measured phrase changes, never per-beat preset flicker');
 assert(new Set(plan.sections.map(section => section.scene)).size >= 5, 'A complete movement explores varied looks');
