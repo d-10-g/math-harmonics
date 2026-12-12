@@ -23,6 +23,7 @@ export default defineConfig(({mode}) => {
     }],
     build: {
       rollupOptions: {
+        input: { main: path.resolve(__dirname, 'index.html'), dance: path.resolve(__dirname, 'dance.html') },
         output: {
           manualChunks(id: string) {
             if (id.includes('node_modules/three')) return 'three';

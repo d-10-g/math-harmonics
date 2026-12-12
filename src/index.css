@@ -218,3 +218,14 @@ button, input, select { -webkit-tap-highlight-color: transparent; }
   .app-header .tools { gap: 0; }
   .app-header .tools button { min-width: 26px; }
 }
+.modes button[aria-label="Cat Jam"] { color: #ffb570; }
+@media (max-width: 860px) {
+  .app-header .modes button { padding: 0 6px; gap: 4px; }
+  .app-header .modes button svg { display: none; }
+  .app-header .tools { gap: 0; }
+}
+@media (max-width: 740px) and (orientation: landscape) {
+  .app-header h1 img { display: none; }
+  .app-header { gap: 4px; }
+  .app-header .tools button { min-width: 26px; }
+}

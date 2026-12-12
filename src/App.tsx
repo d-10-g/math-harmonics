@@ -1,4 +1,4 @@
-import { AudioLines, Orbit, Type, Maximize, Link2, Check, Camera, CircleHelp, Library, PanelRight, ChevronLeft, ChevronRight, Aperture } from 'lucide-react';
+import { Cat, AudioLines, Orbit, Type, Maximize, Link2, Check, Camera, CircleHelp, Library, PanelRight, ChevronLeft, ChevronRight, Aperture } from 'lucide-react';
 import type { StudioTab } from './components/StudioNav';
 import MusicTransport from './components/MusicTransport';
 import type { Sky } from './lib/skies';
@@ -1800,6 +1800,9 @@ export default function App() {
             <button key={mode} onClick={() => selectMode(mode)} aria-pressed={pageMode === mode}>
               <Icon size={15}/>{label}
             </button>)}
+          <button data-spatial-browser onClick={() => location.assign('./dance.html')} title="Cat Jam" aria-label="Cat Jam">
+            <Cat size={15}/>Cats
+          </button>
         </nav>
         <div className="tools">
           <button data-spatial-skip title="Formula and shader library" aria-label="Toggle library"

@@ -4,6 +4,17 @@ An interactive mathematical visualizer for desktop, **Apple Vision Pro**, and **
 
 **Live:** https://d-10-g.github.io/math-harmonics/
 
+## v2.29.0 — Cat Jam
+
+[Open Cat Jam](https://d-10-g.github.io/math-harmonics/dance.html) or choose **Cats** in the main header. Press **Unmute** to hear *Pocket Groove*, an original 16-bar loop. Watch Pepper kick to the bass, Sunny lift both paws on a piano chord and Luna jump on the snare. The 612 notes that make the music also drive the dancers.
+
+- **Play a cat.** Tap a dancer, click a name or play **A**, **S** and **D**. **Pads only** pauses the backing track and clears its poses so you can see individual hits. Press **Play** to bring the band back. **Connect** enables optional Web MIDI input. Low notes play Pepper, middle notes play Sunny, and high notes or channel 10 play Luna.
+- **Direct the trio.** Spotlight one dancer, assign a particular MIDI channel, try Step, Disco or Jump, and change energy or playback speed. Freestyle mixes steps, reaches, jumps and spins. Each cat has a bending spine, flexible limbs, planted feet and a tail that follows the action. Pitch, velocity, duration, pedal holds and instrument family shape the motion. Pausing or seeking samples the pose at the playhead. The original Ernie and Kira flight models remain available in the main studio.
+- **Choose music.** Pick one of the 17 bundled performances, or use **Open MIDI** to select a local score and optionally its matching recording together. Files stay in the browser. MIDI alone uses a simple synthesizer. Pair a recording with long or dense scores or to hear the original instruments. Both files start at zero. The score supplies the notes and the first program on each channel identifies its instrument. Auto assigns whole channels for ensembles, keeps the two parts of a duet separate, and shares solo parts by register or alternating hits.
+- **VR.** Open a local file or connect a keyboard in the browser before entering VR. The spatial console shares the song, instrument, spotlight, playback and choreography controls. **Swap** switches sides. **Fold** or the right controller’s **B** button keeps the three pads and play/pause in reach.
+
+`npm run validate:dance` checks note routing across the library, chords, dynamics, sustain, motion continuity, contact with the floor, repeatable seeks, mesh deformation, synthesized audio and simulated live MIDI. The desktop spatial preview is available with `dance.html?hudpreview`. Physical headset and MIDI hardware testing remains open.
+
 ## v2.28.0 — Lumen Tide and Coral Spiral
 
 [Fly through Holst’s *Mars* in Lumen Tide](https://d-10-g.github.io/math-harmonics/?mode=audio#asrc=midi&scene=lumen-tide&sky=polar&env=1&sf=1) or [try Coral Spiral under an ember sky](https://d-10-g.github.io/math-harmonics/?mode=audio#asrc=midi&scene=coral-spiral&sky=ember&env=1&sf=1). A first visit opens Lumen Tide. The ordinary home link honors saved settings. If the browser starts a muted preview, press **Unmute**.

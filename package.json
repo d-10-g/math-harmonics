@@ -2,7 +2,7 @@
   "name": "math-harmonics",
   "productName": "Harmonic.OS",
   "private": true,
-  "version": "2.28.0",
+  "version": "2.29.0",
   "type": "module",
   "main": "electron.js",
   "scripts": {
@@ -21,6 +21,7 @@
     "validate:menus": "tsx scripts/validate-spatial-menus.ts",
     "validate:layouts": "tsx scripts/validate-note-layouts.ts",
     "validate:prism": "tsx scripts/validate-prism-trails.ts",
+    "validate:dance": "tsx scripts/validate-dance.ts",
     "validate:midi": "tsx scripts/validate-midi.ts",
     "validate:materials": "tsx scripts/validate-materials.ts",
     "validate:state": "tsx scripts/validate-state.ts",
