@@ -22,7 +22,10 @@ export const exampleFolder: MusicFolder = {
     });
     const { openTimeline } = await import('./recording');
     const timeline = await openTimeline(files, audio, { verifyAll: true, signal });
-    return { ...timeline, packageStatus: 'The Rite of Spring · 32-second excerpt' };
+    return {
+      ...timeline, packageStatus: 'The Rite of Spring · 32-second excerpt · ZIP includes the playback WAV',
+      downloadPackage: async () => (await import('./download')).downloadPackage('Rite of Spring.mft', files, audio),
+    };
   },
   async score() {
     const response = await fetch('./demo/library/rite-of-spring.mid');

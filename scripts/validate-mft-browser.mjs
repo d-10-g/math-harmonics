@@ -354,13 +354,67 @@ async function verify(debug, folder) {
   assert.deepEqual(JSON.parse(await studioOptions()), measuredStudio, 'MFT and standalone MIDI must expose identical studio choices and ranges');
   assert.deepEqual(errors, []);
   console.log(`PASS ${await js('document.title')} · ${track} · folder chooser, landscape, fan, shared flight, 18 showcases, six looks, channel cast, FX, XR controls, director${score ? ', MIDI and Both' : ''}`);
+  // Test the actual file picker on both production entry points. A dynamic
+  // import of the studio entry here would mount it over the dancing cats.
+  const picker = control('Open audio and analyze with MFT');
+  const chooseAudio = async filename => {
+    await wait(`!!${picker}`, 'direct audio picker');
+    await js(`${picker}.scrollIntoView({block:'center',behavior:'instant'})`);
+    await sleep(250);
+    const {x,y} = await position(picker);
+    assert.ok(await js(`document.elementFromPoint(${x},${y})===${picker}`));
+    await send('Page.setInterceptFileChooserDialog', { enabled:true });
+    const opened = once(debug.events, 'Page.fileChooserOpened', {signal:AbortSignal.timeout(10000)});
+    await mouse('mousePressed',x,y,1);
+    await mouse('mouseReleased',x,y,0);
+    const [{backendNodeId}] = await opened;
+    await send('DOM.setFileInputFiles', {backendNodeId, files:[filename]});
+    await send('Page.setInterceptFileChooserDialog', {enabled:false});
+  };
+  const feature = control('MFT feature');
+  const alignment = control('Timeline alignment');
+  const fixture = path.resolve('vendor/MFT-Kit/demo/Three bands.wav');
+  await send('Page.navigate', {url: 'about:blank'});
+  await send('Page.navigate', {url: url.href});
+  await wait(`${audio}?.duration === 32`, 'bundled timeline');
+  await chooseAudio(fixture);
+  await wait(`${audio}.duration===8 && ${feature}?.options.length===65`, '64-track analysis', 90000);
+  await seek(7.1);
+  await change(view, 'fan');
+  await change(control('Music response'), 'spectrum');
+  const plain = await frame();
+  await change(feature, 'pulse_bpm');
+  await change(control('Modulation target'), 'twist');
+  assert.ok(difference(plain,await frame())>.1, 'Modulating twist must change visible geometry');
+  await wait(`document.body.innerText.includes("120 BPM")`, 'measured pulse');
+  assert.ok(Math.abs(await js(`${audio}.currentTime`) - 7.1) < .02);
+  await debug.send('Browser.setDownloadBehavior', {behavior:'allow',downloadPath:scratch,eventsEnabled:true});
+  const finished = new Promise(resolve => {
+    debug.events.on('Browser.downloadProgress', data => { if (data.state === 'completed') resolve(); });
+  });
+  await js(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Download .mft')).click()`);
+  await finished;
+  const archive = path.join(scratch, 'Three bands.mft.zip');
+  const contents = unzipSync(await readFile(archive));
+  assert.ok(Buffer.from(contents['Three bands.wav']).equals(await readFile(fixture)), 'ZIP must include the exact WAV');
+  assert.equal(JSON.parse(Buffer.from(contents['Three bands.mft/manifest.json'])).schema_version,'0.7.0');
+  await send('Page.navigate', {url: new URL('dance.html',url).href});
+  await wait('!!document.querySelector(".performer")', 'Cat Jam demo');
+  await chooseAudio(archive);
+  await wait(`document.querySelector('video')?.duration===8 && ${feature}?.options.length===65`, 'Cat Jam archive replay');
+  await change(feature,'pitch_span');
+  await change(alignment,'causal');
+  await change(control('Pepper audio response'),'9');
+  assert.ok(await js('document.querySelector(".mft-mix").textContent.includes("64 tracks")'));
+  assert.deepEqual(errors, []);
+  console.log('PASS MFT Kit 1.5 direct audio import, feature modulation, verified download and Cat Jam replay.');
 }
 
 const scratch = await mkdtemp(path.join(tmpdir(), 'mft-browser-'));
 let browser;
 try {
   const folder = await musicFolder(scratch);
-  browser = spawn(await chromiumPath(), ['--headless=new', '--remote-debugging-pipe', '--allow-insecure-localhost',
+  browser = spawn(await chromiumPath(), ['--headless=new', '--remote-debugging-pipe', '--allow-insecure-localhost', '--mute-audio',
     '--no-first-run', '--no-default-browser-check', `--user-data-dir=${path.join(scratch,'chrome')}`, '--window-size=1440,900', 'about:blank'],
     { stdio: ['ignore','ignore','ignore','pipe','pipe'] });
   const debug = debuggerPipe(browser);

@@ -199,7 +199,7 @@ function createSculpture(timeline: MftVisualTimeline, alignment: Alignment) {
         const energy = clamp(smooth(step, f => f.chroma[p]), 0, 1);
         const current = activePitch[p];
         const angle = u * (1.12 + .28*currentMotion) + .21 * arch + .08 * balance * s;
-        const reach = 6.1 + 1.45 * cos(u*.86) + .8 * cos(p * 2.39) + 2.85 * current;
+        const reach = 6.1 + 1.1 * (row.lift ?? 0) + 1.45 * cos(u*.86) + .8 * cos(p * 2.39) + 2.85 * current;
         const lane = reach * s;
         const x = 1.75*u + lane*sin(angle) + energy * .52 * sin(4.*s + p*.64);
         const y = -2.35 + lane*cos(angle) + .22*energy;
@@ -207,7 +207,7 @@ function createSculpture(timeline: MftVisualTimeline, alignment: Alignment) {
           + .62*energy + s * balance + .24*transient*arch;
         const shape = Math.pow(Math.max(0, sin(Math.PI * Math.pow(s, 1.25))), .65);
         const half = .022 + (.28 + .49*energy + .13*current) * shape;
-        const twist = u*.53 + 1.05*sin(s*4. + p*.78) + .50*energy + .72*motion*arch;
+        const twist = 2.1 * (row.twist ?? 0) * arch + u*.53 + 1.05*sin(s*4. + p*.78) + .50*energy + .72*motion*arch;
         crossSection(p, step, x,y,z, half*cos(angle)*cos(twist), -half*sin(angle)*cos(twist),
           half*sin(twist), -half*.32*cos(angle)*sin(twist), half*.32*sin(angle)*sin(twist), half*.32*cos(twist));
         // Discrete pitch peaks glint along the ridge of the blade.

@@ -28,6 +28,7 @@ RHYTHM_SCHEMA = "0.4.0"
 COMBINED_SCHEMA = "0.5.0"
 FLOAT_COMBINED_SCHEMA = "0.5.1"
 CORPUS_SCHEMA = "0.6.0"
+PERFORMANCE_SCHEMA = "0.7.0"
 PROFILE_SCHEMAS = {"baseline": SCHEMA_VERSION, "multiscale": MULTISCALE_SCHEMA,
                    "extended": EXTENDED_SCHEMA, "rhythm": RHYTHM_SCHEMA,
                    "combined": COMBINED_SCHEMA}
@@ -456,7 +457,7 @@ class TimelineReader:
     def for_experiment(cls, package, *, expected_manifest_sha256=None):
         """Open a combined experiment input, optionally enforcing a frozen manifest digest."""
         with cls(package) as reader:
-            if reader._manifest["schema_version"] not in (COMBINED_SCHEMA, FLOAT_COMBINED_SCHEMA, CORPUS_SCHEMA):
+            if reader._manifest["schema_version"] not in (COMBINED_SCHEMA, FLOAT_COMBINED_SCHEMA, CORPUS_SCHEMA, PERFORMANCE_SCHEMA):
                 raise MflError("future experiments require a combined MFT package")
             if expected_manifest_sha256 is not None and reader.manifest_sha256 != expected_manifest_sha256:
                 raise MflError("experiment manifest SHA-256 mismatch")
@@ -474,7 +475,7 @@ class TimelineReader:
             if len(payload) > policy.MAX_MANIFEST_BYTES:
                 raise MflError("manifest budget exceeded")
             self._manifest = _parse_manifest(payload)
-            if type(self._manifest) is dict and self._manifest.get("schema_version") == CORPUS_SCHEMA:
+            if type(self._manifest) is dict and self._manifest.get("schema_version") in (CORPUS_SCHEMA, PERFORMANCE_SCHEMA):
                 from .enriched import check_maps, validate_manifest
                 self._members(self._root_fd, {"manifest.json", "features", "maps"})
                 validate_manifest(self._manifest)
@@ -559,7 +560,7 @@ class TimelineReader:
         track = self._track_by_id(track_id)
         hop = track["grid"]["hop_frames"]
         for index, row in enumerate(self._rows(track)):
-            start = index * hop
+            start = track["grid"]["first_start_frame"] + index * hop
             yield start, start + track["required_source_offset_frames"], row
 
     def read_map(self, role):
@@ -575,7 +576,7 @@ class TimelineReader:
         for track in self.manifest["features"]:
             grid = track["grid"]
             count = grid["count"]
-            end = (count - 1) * grid["hop_frames"] + grid["window_frames"] if count else 0
+            end = grid["first_start_frame"] + (count - 1) * grid["hop_frames"] + grid["window_frames"] if count else 0
             tracks.append({**track, "covered_end_frame": end,
                            "uncovered_tail_frames": length - end,
                            "status": "complete_windows" if count else "insufficient_support"})

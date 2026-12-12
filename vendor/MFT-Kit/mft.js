@@ -238,6 +238,126 @@
     return lo;
   }
 
+  const noteColumns = ["on_frame", "off_frame", "on_available", "off_available", "key", "velocity", "attack_cents", "attack_strength"];
+  const controls = {"a4_hz": 440, "key_bounds": [24, 103], "bass_max_key": 47, "max_pitches": 6, "confirmation_rows": 2, "release_misses": 2, "chord_labels": ["major", "minor", "diminished", "augmented", "sus2", "sus4", "7", "maj7", "m7", "m7b5", "7sus4"]};
+  const performanceFields = {
+    lead_midi: ["midi_key", 103],
+    lead_cents: ["cents", 50],
+    lead_strength: ["fraction", 1],
+    lead_velocity: ["midi_velocity", 127],
+    bass_midi: ["midi_key", 47],
+    bass_cents: ["cents", 50],
+    bass_strength: ["fraction", 1],
+    bass_velocity: ["midi_velocity", 127],
+    active_pitches: ["count", 6],
+    pitch_span: ["semitones", 79],
+    pitch_center: ["midi_key", 103],
+    pitch_spread: ["semitones", 40],
+    pitch_entropy: ["fraction", 1],
+    tuning_cents: ["cents", 50],
+    tuning_focus: ["fraction", 1],
+    tonal_fraction: ["fraction", 1],
+    chord_root: ["pitch_class", 11],
+    chord_quality: ["chord_index", 11],
+    chord_fit: ["fraction", 1],
+    chord_margin: ["fraction", 1],
+    attack_strength: ["fraction", 1, 2, 1],
+    release_strength: ["fraction", 1, 2, 1],
+    attack_rate_hz: ["events_per_second", 21, 200, 10],
+    pulse_bpm: ["beats_per_minute", 200, 600, 25],
+    pulse_strength: ["fraction", 1, 600, 25],
+    pulse_phase: ["cycles", 1, 600, 25]
+  };
+
+  function pitchGrid(rate) {
+    const n = 2 ** Math.ceil(Math.log2(Math.ceil(rate * 160 / 1000)));
+    const hop = Math.floor((rate + 10) / 20);
+    return [n, hop, (3 * n / 2) % hop];
+  }
+
+  function validatePerformance(m) {
+    const s = m.source, d = m.maps.performance, params = d?.parameters;
+    const rate = s.sample_rate_hz, bucket = Math.floor((rate + 50) / 100);
+    const short = 2 ** Math.ceil(Math.log2(Math.ceil(rate * 20 / 1000)));
+    const fields = Object.keys(performanceFields), tracks = m.features.slice(-fields.length);
+    requireValue(s.frame_count <= 3600 * rate && m.features.length === 62 + s.channels &&
+      d?.schema === "mfl-performance-map/0.1.0" && sameSourceClock(d.source, s) &&
+      d.percussion_payload_sha256 === m.maps.percussion.payload_sha256 &&
+      sameColumns(d.track_sha256, tracks.map(t => t.file_sha256)) &&
+      sameColumns(d.columns, noteColumns) && uint(d.rows, tracks[0].shape[0] * 3) &&
+      keysAre(params, ...Object.keys(controls)) &&
+      Object.entries(controls).every(([k,v]) => Array.isArray(v) ? sameColumns(params[k],v) : params[k] === v),
+      "Invalid performance descriptor");
+    fields.forEach((kind, i) => {
+      const t = tracks[i], [unit, high, size, step] = performanceFields[kind];
+      const low = unit === "cents" ? -50 : kind === "chord_root" ? -1 : 0;
+      const [width, hop, skip] = size ? [short + (size - 1) * bucket, step * bucket, 0] : pitchGrid(rate);
+      requireValue(t.kind === kind && t.id === kind + "_w" + width + "_h" + hop &&
+        t.grid.first_start_frame === skip && t.grid.hop_frames === hop && t.grid.window_frames === width &&
+        t.shape[1] === 1 && t.unit === unit && sameColumns(t.value_range, [low, high]) &&
+        t.normalization === "native_units" && t.channel_policy === "pooled-channel-power" &&
+        t.algorithm === (size ? "mft-envelope-pulse-v1" : "mft-harmonic-peaks-v1"),
+        "Invalid performance track " + kind);
+    });
+  }
+
+  function validateNotes(map, desc, source) {
+    const length = source.frame_count, [width, hop, skip] = pitchGrid(source.sample_rate_hz);
+    requireValue(keysAre(map, "notes") && Array.isArray(map.notes) && map.notes.length === desc.rows,
+                 "Invalid note count");
+    let prev = -1, prevKey = -1;
+    const ends = new Map();
+    for (const row of map.notes) {
+      requireValue(Array.isArray(row) && row.length === noteColumns.length, "Invalid note shape");
+      const [on, off, a, b, key, velocity, cents, strength] = row;
+      requireValue([on,off,a,b].every(t => uint(t, length)) && on < off && a <= b &&
+        uint(key,103) && key >= 24 && uint(velocity,127) && velocity > 0 &&
+        on >= skip + width/2 && (on - skip - width/2) % hop === 0 && a === on + width/2 + hop &&
+        (off === length || ((off-on) % hop === 0 && off-on >= 2*hop)) &&
+        b === Math.min(length, off + width/2 + hop) &&
+        (prev < on || (prev === on && prevKey < key)) && (ends.get(key) ?? 0) <= on &&
+        within(cents,-50,50) && within(strength,0,1), "Invalid performance note or availability");
+      ends.set(key,off);
+      prev = on;
+      prevKey = key;
+    }
+  }
+
+  class NoteTrack {
+    constructor(desc, notes, length) {
+      this.length = length;
+      this.chordLabels = Object.freeze([...desc.parameters.chord_labels]);
+      this.events = Object.freeze(notes.map(row =>
+        Object.freeze(Object.fromEntries(noteColumns.map((name,i) => [name, row[i]])))));
+      this.byKey = new Map();
+      for (const e of this.events) {
+        if (!this.byKey.has(e.key)) this.byKey.set(e.key, []);
+        this.byKey.get(e.key).push(e);
+      }
+    }
+    // The callback receives only the visible portion of each interval.
+    between(start, end, alignment, visit) {
+      requireValue(uint(start,end) && uint(end,this.length) && ["causal","visual"].includes(alignment),
+                   "Invalid note range or clock");
+      const on = alignment === "causal" ? "on_available" : "on_frame";
+      const off = alignment === "causal" ? "off_available" : "off_frame";
+      for (const [key, lane] of this.byKey) {
+        const first = eventEnd(lane, start, off);
+        for (let i = first; i < lane.length && lane[i][on] <= end; i++) {
+          const e = lane[i];
+          visit(key, e.velocity, Math.max(start,e[on]), Math.min(end,e[off]), e[off] > end);
+        }
+      }
+    }
+    activeAt(frame, alignment = "causal") {
+      const keys = [];
+      this.between(frame, frame, alignment, (key, velocity, start, end, active) => {
+        if (active) keys.push(key);
+      });
+      return keys.sort((a,b) => a-b);
+    }
+  }
+
   class TransitionTrack extends WindowTrack {
     constructor(desc, data, length) {
       super(desc, data.motion, length);
@@ -294,8 +414,10 @@
       requireValue(manifestFile && manifestFile.size <= MiB, "Select the .mft directory containing manifest.json");
       const m = JSON.parse(expectedManifestSha256 === undefined ? await manifestFile.text() :
         new TextDecoder("utf-8", {fatal:true}).decode(await checkedBytes(manifestFile, expectedManifestSha256, MiB)));
-      requireValue(["0.5.0", "0.5.1", "0.6.0"].includes(m.schema_version), "Expected combined or enriched MFT");
-      const enriched = m.schema_version === "0.6.0";
+      requireValue(["0.5.0", "0.5.1", "0.6.0", "0.7.0"].includes(m.schema_version), "Unsupported MFT schema");
+      const performance = m.schema_version === "0.7.0";
+      const enriched = performance || m.schema_version === "0.6.0";
+      requireValue(Object.hasOwn(m.maps ?? {}, "performance") === performance, "Incorrect performance inventory");
       requireValue(enriched ? m.maps && Object.hasOwn(m.maps, "percussion") : m.maps === undefined,
                    "Incorrect map inventory for schema");
       const expected = new Set(["manifest.json"]);
@@ -315,9 +437,11 @@
         requireValue(typeof d.id === "string" && /^[a-z0-9_]+$/.test(d.id) && !tracks.has(d.id) &&
                      d.path === "features/" + d.id + ".f64le" && d.dtype === "float64-le" &&
                      digest(d.file_sha256) && d.anchor === "window_start" &&
-                     g && g.first_start_frame === 0 && uint(g.window_frames) && g.window_frames > 0 &&
+                     g && uint(g.first_start_frame) &&
+                     (g.first_start_frame === 0 || (performance && tracks.size >= m.features.length - 26)) &&
+                     uint(g.window_frames) && g.window_frames > 0 &&
                      uint(g.hop_frames) && g.hop_frames > 0 && d.required_source_offset_frames === g.window_frames &&
-                     g.count === Math.max(0, 1 + Math.floor((s.frame_count - g.window_frames) / g.hop_frames)) &&
+                     g.count === Math.max(0, 1 + Math.floor((s.frame_count - g.first_start_frame - g.window_frames) / g.hop_frames)) &&
                      Array.isArray(d.shape) && d.shape.length === 2 && d.shape[0] === g.count &&
                      [1, 2].includes(d.shape[1]), "Invalid track grid or layout");
         const size = 8 * g.count * d.shape[1];
@@ -328,10 +452,11 @@
       }
       for (const [role, desc] of Object.entries(m.maps ?? {})) {
         const file = members.get("maps/" + role + ".json");
-        requireValue(["percussion","music","notes","lanes","drums","score","acoustics","transitions"].includes(role) &&
+        requireValue(["percussion","music","notes","lanes","drums","score","acoustics","transitions","performance"].includes(role) &&
                      file && file.size <= 32 * MiB && desc && digest(desc.payload_sha256) &&
                      desc.source?.sha256 === s.sha256 && desc.parent_manifest_sha256 === m.combined_manifest_sha256,
                      "Invalid musical map " + role);
+        if (role === "performance") validatePerformance(m);
         if (role === "acoustics") validateAcousticDescriptor(desc, s);
         if (role === "transitions") validateTransitionDescriptor(desc, s, m.maps.percussion);
         bytes += file.size;
@@ -373,9 +498,14 @@
       requireValue(m && this.members.has("maps/" + role + ".json"), "Unknown musical map");
       const data = await checkedBytes(this.members.get("maps/" + role + ".json"), m.payload_sha256, 32 * MiB);
       const map = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(data));
+      if (role === "performance") validateNotes(map, m, this.manifest.source);
       if (role === "acoustics") validateAcousticRows(map, m, this.manifest.source);
       if (role === "transitions") validateTransitions(map, m, this.manifest.source.frame_count);
       return map;
+    }
+    async loadPerformance() {
+      const {notes} = await this.readMap("performance");
+      return new NoteTrack(this.manifest.maps.performance, notes, this.manifest.source.frame_count);
     }
     async loadAcoustics() {
       const {windows} = await this.readMap("acoustics");
@@ -388,5 +518,5 @@
     frameAt(seconds) { return frameAt(seconds, this.manifest.source); }
   }
 
-  globalThis.MFT = Object.freeze({version: "1.4.0", Recording, frameAt, presentationFrame});
+  globalThis.MFT = Object.freeze({version: "1.5.0", Recording, frameAt, presentationFrame});
 })();

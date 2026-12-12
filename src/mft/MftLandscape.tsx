@@ -304,7 +304,8 @@ export function createMftLandscape(timeline: MftVisualTimeline, alignment: Align
           const pitch = (12 * c) / COLUMNS - 0.5;
           const lowerPitch = Math.floor(pitch);
           const blend = smooth(pitch - lowerPitch);
-          const height = (peaks[lowerPitch] ?? 0) * (1 - blend) + (peaks[lowerPitch + 1] ?? 0) * blend;
+          const height = (row.lift ?? 0) * .85 + (row.twist ?? 0) * (.55 + .55 * Math.sin(pitch * 1.5 + 8 * r / ROWS))
+            + (peaks[lowerPitch] ?? 0) * (1 - blend) + (peaks[lowerPitch + 1] ?? 0) * blend;
           const i = index(r, c);
           heights[i] = height;
           points.setY(i, height);

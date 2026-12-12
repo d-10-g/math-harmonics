@@ -1,3 +1,4 @@
+import { browserKitPlugin } from './scripts/mft-browser.mjs';
 import { mftLocalPlugin } from './scripts/mft-local.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -12,7 +13,7 @@ export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
     base: './',
-    plugins: [mftLocalPlugin(), react(), tailwindcss(), {
+    plugins: [browserKitPlugin(), mftLocalPlugin(), react(), tailwindcss(), {
       name: 'release-version',
       transformIndexHtml(html) {
         return html.replace('<title>Harmonic.OS', `<title>Harmonic.OS v${pkg.version}`);
@@ -26,6 +27,9 @@ export default defineConfig(({mode}) => {
         input: { main: path.resolve(__dirname, 'index.html'), dance: path.resolve(__dirname, 'dance.html') },
         output: {
           manualChunks(id: string) {
+            // The lazy reader is used by both pages. Importing an entry chunk
+            // here would mount the main studio over Cat Jam during extraction.
+            if (id.endsWith('/mft/visualSignals.ts')) return 'measurements';
             if (id.includes('node_modules/three')) return 'three';
             if (id.includes('node_modules/mathjs')) return 'mathjs';
             if (id.includes('node_modules/react')) return 'react';

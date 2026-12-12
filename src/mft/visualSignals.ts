@@ -3,6 +3,8 @@ export type Alignment = 'causal' | 'visual';
 export type Bands<T> = [T, T, T];
 
 export interface MftVisualFrame {
+  readonly lift?: number;
+  readonly twist?: number;
   readonly levels: Bands<number>;
   readonly attacks: Bands<number>;
   /** C, C#, ... B. Each value preserves the absolute strength of that pitch-class measurement. */
@@ -16,6 +18,7 @@ export interface MftVisualFrame {
   readonly eventPulse: number;
 }
 export interface MftVisualTimeline {
+  readonly performanceEvents?: import('./performance').FeatureBank['intervals'];
   readonly durationSeconds?: number;
   sampleVisual(seconds: number, alignment: Alignment): MftVisualFrame;
 }
@@ -51,6 +54,7 @@ interface MeasuredEvent {
   strength: number;
 }
 export interface TransitionTrack extends SampledTrack {
+  eventsBetween?(previous: number, frame: number, alignment: Alignment): MeasuredEvent[];
   latestEvent(frame: number, alignment: Alignment): MeasuredEvent | null;
 }
 

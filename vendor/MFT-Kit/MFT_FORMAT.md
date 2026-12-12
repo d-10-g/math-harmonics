@@ -1,6 +1,8 @@
 # Musical Forcing Timeline file format
 
-Use `pack` for the current enriched recording package, schema **0.6.0**. The lower-level `analyze` command and Python API write the combined measurements, schema 0.5.0 for integer PCM and 0.5.1 for native IEEE float32. Every profile uses integer source-frame timing. New manifests identify producer 0.6.0.
+**MFT Kit 1.5.0** uses performance schema **0.7.0** by default for recordings through one hour. See the [performance profile specification](PERFORMANCE.md#implementation-and-storage) for its additional tracks, note map, timing and parent identity. The [kit instructions](README.md#create-a-package) describe the portable CLI. The older commands below refer to the underlying research engine.
+
+The engine uses `pack` for enriched schema **0.6.0**. The lower-level `analyze` command and Python API write the combined measurements, schema 0.5.0 for integer PCM and 0.5.1 for native IEEE float32. Every profile uses integer source-frame timing. New manifests identify producer 0.6.0.
 
 | Profile | Schema | CLI selection | Earliest compatible producer |
 |---|---|---|---|
@@ -10,19 +12,20 @@ Use `pack` for the current enriched recording package, schema **0.6.0**. The low
 | Rhythm | 0.4.0 | `--rhythm` | 0.5.0 |
 | Combined integer PCM | 0.5.0 | `analyze` default or `--combined` | 0.6.0 |
 | Combined native float32 | 0.5.1 | `analyze` on a float32 WAV | 0.6.0 |
-| Enriched corpus package | 0.6.0 | `pack` | 0.6.0 |
+| Enriched corpus package | 0.6.0 | `pack` or Kit `--profile enriched` | 0.6.0 |
+| Performance | 0.7.0 | Kit `--profile performance` | Kit 1.5.0 with 0.6.0 combined engine |
 
 To reproduce the old default of RMS and peak alone, specify `--baseline` or `analyze(..., profile="baseline")`. The Python API accepts all five profile names, and still accepts its historical opt-in keyword flags. Existing analyses can open archived packages in place with `TimelineReader`.
 
 ## Package
 
-Baseline through combined packages contain `manifest.json` and `features/` at their root. Enriched packages also contain `maps/`. Its feature files follow the paths below. The archival reader rejects every extra member. The portable readers tolerate ordinary Finder sidecar files in the declared directories. Python readers reject symlinks, hard-linked payload members and special files. Missing manifest means incomplete output. Payloads are IEEE-754 little-endian binary64, row-major [count,columns], finite values inside the specified track range, exactly 8*count*columns bytes. Empty tracks have empty payloads.
+Baseline through combined packages contain `manifest.json` and `features/` at their root. Enriched and performance packages also contain `maps/`. Its feature files follow the paths below. The archival reader rejects every extra member. The portable readers tolerate ordinary Finder sidecar files in the declared directories. Python readers reject symlinks, hard-linked payload members and special files. Missing manifest means incomplete output. Payloads are IEEE-754 little-endian binary64, row-major [count,columns], finite values inside the specified track range, exactly 8*count*columns bytes. Empty tracks have empty payloads.
 
 Canonical JSON: UTF-8, sorted keys, compact comma/colon separators, no NaN/Infinity, one final newline. Reject duplicate keys, noncanonical encoding, depth>16, unknown keys, wrong types (booleans are not integers), unsafe paths. SHA-256 strings are 64 lowercase hexadecimal characters. Externally hash manifest bytes for package identity; no self-hash field.
 
 ## Exact fields
 
-The shared top-level fields are schema_version, source, analysis and features. Enriched packages also require combined_manifest_sha256 and maps.
+The shared top-level fields are schema_version, source, analysis and features. Enriched and performance packages also require combined_manifest_sha256 and maps.
 
 source: sha256, sample_rate_hz, frame_count, channels, encoding. The encoding is PCM_S16LE or PCM_S24LE for integer PCM and IEEE_FLOAT32LE for native binary32. Source limits in SECURITY.md apply. A frame contains all channels. Empty data is valid but supplies no complete windows. The approved acceptance of 18-byte tag-1 PCM format chunks with zero extension length changes no encoding or MFT fields; complete-file source hashing still includes the original header bytes. Integer PCM inputs may use this WAV extension with each supported profile.
 
@@ -41,7 +44,7 @@ features: RMS then peak per requested grid, in request order, at most four disti
 
 ## Timing and values
 
-For user-selected RMS/peak grids, 1 <= H <= W <= 2**20. Fixed derived windows use the source-rate formulas below. Row j anchors at s=j*H and measures [s,s+W). K=0 for N<W, else K=1+(N-W)//H. Required-source boundary s+W is logical availability, not hardware latency. All profiles omit partial windows. There is no implicit interpolation or extrapolation. Each track declares its channel policy. Empty means insufficient support; no missing value becomes silence. Covered end is (K-1)*H+W for nonempty tracks, 0 otherwise; uncovered tail is N-covered_end.
+For user-selected RMS/peak grids, 1 <= H <= W <= 2**20. Fixed derived windows use the source-rate formulas below. Row j anchors at s=S+j*H and measures [s,s+W). S is first_start_frame, zero except on performance pitch tracks. K=0 for N<S+W, else K=1+(N-S-W)//H. Required-source boundary s+W is logical availability, not hardware latency. All profiles omit partial windows. There is no implicit interpolation or extrapolation. Each track declares its channel policy. Empty means insufficient support; no missing value becomes silence. Covered end is S+(K-1)*H+W for nonempty tracks, 0 otherwise; uncovered tail is N-covered_end.
 
 Signed b-bit PCM q has divisor 2**(b-1). The baseline range is [0,1]. RMS=sqrt(sum(q*q)/W)/divisor, peak=max(abs(q))/divisor. Accumulation uses integers before final float operations. These are digital measurements, not notes/loudness/confidence/physical energy. Future consumers must explicitly choose descriptive alignment or causal release and control relative delays.
 
@@ -224,7 +227,7 @@ The combined writer also reads classic RIFF tag-3 binary32 with a 16-byte format
 
 ## Portable kit 1.1.0
 
-The portable writer selects the enriched schema through 3,600 seconds and the combined integer/float schema for longer recordings within the existing 7,200-second, WAV-byte and payload budgets. An explicit profile takes precedence. This release changes extraction and playback policy without adding fields to any MFT schema. The portable readers ignore ordinary Finder sidecar files in declared package directories and support an opt-in center/onset clock for prerecorded presentation. The archival reader retains exact membership and the measurement release frames stay fixed. [Portable integration guide](README.md)
+Kit versions 1.1 through 1.4 select the enriched schema through 3,600 seconds and the combined integer/float schema for longer recordings within the existing 7,200-second, WAV-byte and payload budgets. An explicit profile takes precedence. This release changes extraction and playback policy without adding fields to any MFT schema. The portable readers ignore ordinary Finder sidecar files in declared package directories and support an opt-in center/onset clock for prerecorded presentation. The archival reader retains exact membership and the measurement release frames stay fixed. [Portable integration guide](README.md)
 
 ## Portable audio import 1.0.0
 
@@ -237,7 +240,7 @@ Kit 1.2.0 uses this wrapper for MP3, AAC or Apple Lossless M4A, and PCM AIFF/AIF
 | `decoder` | `name` (`macOS afconvert`), `os_version`, `os_build`, `pcm_encoding` (`IEEE_FLOAT32LE`) and `clipped_samples` |
 | `timeline_manifest_sha256` | Full SHA-256 of `timeline/manifest.json` |
 
-`timeline/` follows the existing enriched 0.6.0 or combined 0.5.1 schema. Its source metadata and SHA-256 describe `audio.wav`. That file is a mono/stereo classic RIFF float32 WAV at the Apple decoder's accepted native rate. Analysis and playback start at its frame zero. The kit uses the frames the decoder returns under its default trim behavior. Float32 can exactly represent the normalized values from 16- and 24-bit integer PCM. Higher-precision source samples can round during decode. Finite binary32 samples outside ±1 are clipped to their nearest bound, and `clipped_samples` counts the changed samples across all channels. In-range decoded samples retain their bits. The original stays authoritative for source identity. The packaged WAV supplies the playback clock and makes the analysis input available across decoders and operating systems.
+`timeline/` follows performance 0.7.0, enriched 0.6.0 or combined 0.5.1. Its source metadata and SHA-256 describe `audio.wav`. That file is a mono/stereo classic RIFF float32 WAV at the Apple decoder's accepted native rate. Analysis and playback start at its frame zero. The kit uses the frames the decoder returns under its default trim behavior. Float32 can exactly represent the normalized values from 16- and 24-bit integer PCM. Higher-precision source samples can round during decode. Finite binary32 samples outside ±1 are clipped to their nearest bound, and `clipped_samples` counts the changed samples across all channels. In-range decoded samples retain their bits. The original stays authoritative for source identity. The packaged WAV supplies the playback clock and makes the analysis input available across decoders and operating systems.
 
 The kit's Python and JavaScript readers validate the wrapper and can optionally verify the original file. Expected manifest digests pin the inner timeline. Use the kit readers for the wrapper and the research reader for the inner timeline. [Kit usage](README.md)
 

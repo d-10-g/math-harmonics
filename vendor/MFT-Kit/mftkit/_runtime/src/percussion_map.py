@@ -95,7 +95,7 @@ def texture(power, fft, edges):
     return [round(entropy, 6), round(fraction, 6), [round(j*fft.rate/fft.size, 2) for j in peaks]]
 
 
-def extract(package, source, output):
+def extract(package, source, output, *, observer=None):
     with TimelineReader.for_experiment(package) as reader, WavReader(source, allow_float=True) as wav:
         meta = reader.manifest["source"]
         rate, length = wav.info["sample_rate_hz"], wav.info["frame_count"]
@@ -128,6 +128,8 @@ def extract(package, source, output):
                     "peak_lookahead_hops": LOOK, "refractory_hops": REFRACTORY,
                     "payload_sha256": hashlib.sha256(payload).hexdigest(),
                     "counts": {name: len(rows) for name, rows in data.items()}}
+        if observer:
+            observer(rows, manifest["payload_sha256"])
         reader.verify_source(source)
     directory = _new_output(output)
     try:

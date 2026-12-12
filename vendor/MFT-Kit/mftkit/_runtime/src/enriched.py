@@ -15,6 +15,7 @@ SCHEMAS = {
     "drums": {"mfl-drum-lane-events/0.1.0"},
     "score": {"mfl-track-score-reference/0.2.0"},
     "acoustics": {"mfl-acoustic-signal-map/0.1.0", "mfl-acoustic-signal-map/0.2.0"},
+    "performance": {"mfl-performance-map/0.1.0"},
     "transitions": {"mfl-transition-map/0.1.0"},
 }
 MAX_MAP = 32 << 20
@@ -26,6 +27,13 @@ def validate_manifest(m):
         raise MflError("invalid enriched source")
     base = {k: m[k] for k in ("source", "analysis", "features")}
     base["schema_version"] = FLOAT_COMBINED_SCHEMA if m["source"].get("encoding") == "IEEE_FLOAT32LE" else COMBINED_SCHEMA
+    from .timeline import PERFORMANCE_SCHEMA
+    from .performance import KINDS, validate_tracks
+    extended = m["schema_version"] == PERFORMANCE_SCHEMA
+    if extended:
+        if type(m["features"]) is not list or len(m["features"]) < len(KINDS):
+            raise MflError("missing performance tracks")
+        base["features"] = m["features"][:-len(KINDS)]
     _validate_manifest(base)
     parent = hashlib.sha256(canonical_json(base)).hexdigest()
     if m["combined_manifest_sha256"] != parent:
@@ -33,11 +41,17 @@ def validate_manifest(m):
     maps = m["maps"]
     if type(maps) is not dict or "percussion" not in maps or not set(maps) <= SCHEMAS.keys():
         raise MflError("invalid enriched map roles")
+    if ("performance" in maps) != extended:
+        raise MflError("performance map and schema disagree")
     for role, desc in maps.items():
         if (type(desc) is not dict or type(desc.get("schema")) is not str or desc["schema"] not in SCHEMAS[role]
                 or desc.get("source") != base["source"] or desc.get("parent_manifest_sha256") != parent):
             raise MflError("map schema, source or combined parent differs")
         _hash(desc.get("payload_sha256"), "map payload")
+        if role == "performance":
+            percussion = maps["percussion"]
+            validate_tracks(base["source"], parent, m["features"][-len(KINDS):], desc,
+                            percussion.get("payload_sha256") if type(percussion) is dict else None)
         if role == "acoustics":
             from .acoustic_map import validate_descriptor
             validate_descriptor(desc)
@@ -62,6 +76,8 @@ def check_maps(reader):
                 raise MflError("enriched payload budget exceeded")
             if hashlib.file_digest(f, "sha256").hexdigest() != desc["payload_sha256"]:
                 raise MflError("map payload SHA-256 mismatch")
+        if role == "performance":
+            read_map(reader,role)
 
 
 def read_map(reader, role):
@@ -72,7 +88,10 @@ def read_map(reader, role):
     if len(raw) > MAX_MAP or hashlib.sha256(raw).hexdigest() != reader._manifest["maps"][role]["payload_sha256"]:
         raise MflError("map payload changed")
     payload = _parse_manifest(raw)
-    if role == "acoustics":
+    if role == "performance":
+        from .performance import validate_payload
+        validate_payload(reader._manifest["maps"][role], payload)
+    elif role == "acoustics":
         from .acoustic_map import validate_windows
         validate_windows(reader._manifest["maps"][role], payload)
     elif role == "transitions":

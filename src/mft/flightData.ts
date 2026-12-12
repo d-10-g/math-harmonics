@@ -7,6 +7,7 @@ import type { Alignment, MftVisualFrame, MftVisualTimeline } from './visualSigna
 const HZ = 16;
 const laneLabels: Readonly<Record<number, string>> = {
   0: 'Pitch classes', 1: 'Low band', 2: 'Mid band', 3: 'High band',
+  4: 'Estimated bass', 5: 'Estimated upper notes',
 };
 // These display positions distinguish band accents. They are not detected notes.
 const bandPositions = [38, 57, 80];
@@ -34,6 +35,7 @@ export async function prepareMftFlightScore(timeline: MftVisualTimeline, alignme
   if (duration == null || !Number.isFinite(duration) || duration < 0) throw new Error('Missing recording duration');
 
   const notes: FlightEvent[] = [];
+  const intervals = timeline.performanceEvents?.(alignment) ?? [];
   const lastPitch = Array<number>(12).fill(-Infinity);
   const lastBand = [-Infinity, -Infinity, -Infinity];
   let previous = timeline.sampleVisual(-1, alignment);
@@ -61,7 +63,7 @@ export async function prepareMftFlightScore(timeline: MftVisualTimeline, alignme
       else if (salience > next) { second = pitch; next = salience; }
     }
     const attack = Math.max(...row.attacks);
-    for (const pitch of [first, second]) {
+    for (const pitch of intervals.length ? [] : [first, second]) {
       if (pitch < 0) continue;
       const strength = row.chroma[pitch];
       if (strength < 0.1 || strength < 0.55 * row.chroma[first]) continue;
@@ -87,6 +89,20 @@ export async function prepareMftFlightScore(timeline: MftVisualTimeline, alignme
     previous = row;
   }
   signal?.throwIfAborted();
+  // Actual estimated keys retain their octave, duration and release clock.
+  // Separate them from display-only chroma and from any companion MIDI.
+  for (const n of intervals) {
+    if (performance.now() - sliceStart >= 7) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      signal?.throwIfAborted();
+      sliceStart = performance.now();
+    }
+    const row = timeline.sampleVisual(n.time, alignment);
+    const lane = n.pitch < 48 ? 4 : 5;
+    notes.push({time:n.time, duration:Math.min(n.duration,duration-n.time), pitch:n.pitch, velocity:n.velocity,
+      channel:lane, track:lane, source:'mft', pan:row.balance ?? 0, stereoWidth:pitchClassWidth(row)});
+  }
+  if (intervals.length) notes.sort((a,b) => a.time - b.time);
   const score: FlightScore = { measurement: time => timeline.sampleVisual(time, alignment), notes, duration, beats: [], programs: {}, controls: [], channelLabels: laneLabels };
   scoreCache.set(timeline, { ...scoreCache.get(timeline), [alignment]: score });
   return score;

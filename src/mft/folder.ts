@@ -1,10 +1,11 @@
 import type { openTimeline } from './recording';
 
 type Timeline = Awaited<ReturnType<typeof openTimeline>>;
-type Progress = (status: string) => void;
-type Prepared = Timeline & { packageStatus: string; downloadPackage?: () => Promise<void> };
+export type Progress = (status: string) => void;
+export type Prepared = Timeline & { packageStatus: string; downloadPackage?: () => Promise<void> };
 export interface MusicFolder {
   name: string;
+  single?: boolean;
   tracks: string[];
   scores: string[];
   prepare(name: string, progress?: Progress, signal?: AbortSignal): Promise<Prepared>;
@@ -20,6 +21,7 @@ type Directory = FileSystemDirectoryHandle & {
 };
 interface FolderAccess {
   name: string;
+  single?: boolean;
   names: string[];
   file(name: string): Promise<File>;
   packageFiles(name: string): Promise<File[] | undefined>;
@@ -151,6 +153,38 @@ async function savePackage(root: Directory, name: string, files: File[], signal?
   }
 }
 
+async function inBrowser(original: File, progress: Progress, signal?: AbortSignal): Promise<Prepared> {
+  const { browserBuild } = await import('./browserBuild');
+  const { files, audio, name } = await browserBuild(original, progress, signal);
+  const { openTimeline } = await import('./recording');
+  progress('Verifying ' + name + '…');
+  const timeline = await openTimeline(files, audio, { verifyAll: true, signal });
+
+  return {
+    ...timeline,
+    packageStatus: 'Analyzed on device · ZIP includes the playback WAV',
+    downloadPackage: async () => (await import('./download')).downloadPackage(name, files, audio),
+  };
+}
+
+export function audioSelection(file: File): MusicFolder {
+  if (/\.zip$/i.test(file.name)) return {
+    single:true, name:'saved analysis', tracks:[file.name], scores:[],
+    async score() { throw Error('No companion MIDI in this selection.'); },
+    async prepare(_, progress, signal) {
+      progress?.('Verifying saved MFT analysis…');
+      const {readPackageArchive} = await import('./download');
+      const {files, audio} = await readPackageArchive(file, signal);
+      const {openTimeline} = await import('./recording');
+      return {...await openTimeline(files, audio, {verifyAll:true, signal}), packageStatus:'Reused saved analysis'};
+    }
+  };
+  return musicFolder({
+    single: true, name: file.name, names: [file.name], file: async () => file,
+    packageFiles: async () => undefined,
+  });
+}
+
 function musicFolder(access: FolderAccess): MusicFolder {
   if (/\.mft$/i.test(access.name)) {
     throw Error('Choose the music folder containing your original audio and its .mft package.');
@@ -170,12 +204,29 @@ function musicFolder(access: FolderAccess): MusicFolder {
     if (existing) return reuse(existing);
     // A fallback FileList is a fixed snapshot. Directory handles provide a fresh File each time.
     if (cached?.file === original) return cached.prepared;
-    const files = await buildFiles(original, pkg, progress, signal);
+    if (!isLocal() || !/\.(wav|mp3|m4a|aiff?|aifc)$/i.test(name)) {
+      const prepared = await inBrowser(original, progress, signal);
+      cached = {file: original, prepared};
+      return prepared;
+    }
+    let files: File[];
+    try {
+      files = await buildFiles(original, pkg, progress, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      // A local host may lack the Apple decoder or be serving static files.
+      // Never replace a failed package verification with fresh measurements.
+      if (!(error instanceof Error) || !/macOS could not|requires macOS|local MFT builder is unavailable/i.test(error.message)) throw error;
+      const prepared = await inBrowser(original, progress, signal);
+      cached = {file: original, prepared};
+      return prepared;
+    }
     progress('Verifying ' + pkg + '…');
-    const timeline = await openTimeline(files, original, { signal });
+    const timeline = await openTimeline(files, original, { verifyAll:true, signal });
     const session = (reason: string): Prepared => ({
       ...timeline, packageStatus: 'Built ' + pkg + ' for this session · ' + reason,
-      downloadPackage: async () => (await import('./download')).downloadPackage(pkg, files)
+      downloadPackage: async () => (await import('./download')).downloadPackage(pkg, files,
+        access.single && /\.wav$/i.test(name) ? original : undefined)
     });
     const directory = access.directory;
     if (directory && (!directory.queryPermission || await directory.queryPermission({mode:'readwrite'}).catch(() => 'denied') === 'granted')) {
@@ -196,13 +247,14 @@ function musicFolder(access: FolderAccess): MusicFolder {
       // Serialize cooperating tabs. A second selection rechecks the sibling inside the lock.
       return navigator.locks ? navigator.locks.request('harmonic-mft:' + pkg, { signal }, save) : save();
     }
-    const prepared = session('folder is read-only');
+    const prepared = session(access.single ? 'local MFT Kit 1.5.0 · ZIP includes the playback WAV' : 'folder is read-only');
     cached = { file: original, prepared };
     return prepared;
   }
   return {
     name: access.name,
-    tracks: access.names.filter(name => /\.(wav|mp3|m4a|aiff?|aifc)$/i.test(name)).sort(),
+    single: access.single,
+    tracks: access.names.filter(name => /\.(wav|mp3|m4a|aiff?|aifc|flac|ogg|aac)$/i.test(name)).sort(),
     scores: access.names.filter(name => /\.midi?$/i.test(name)).sort(),
     score: async name => (await access.file(name)).arrayBuffer(),
     prepare

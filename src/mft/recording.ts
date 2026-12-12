@@ -1,4 +1,5 @@
 // Keep the classic upstream reader and its global API inside this lazy module.
+import { featureBank, type Descriptor, type Estimates } from './performance';
 import '../../vendor/MFT-Kit/mft.js';
 
 import { chromaKinds, createVisualSampler, displayLevel, type Alignment, type SampledTrack, type TransitionTrack } from './visualSignals';
@@ -7,13 +8,15 @@ export type { Alignment } from './visualSignals';
 interface Recording {
   manifest: {
     source: { sample_rate_hz: number; frame_count: number; channels: number };
-    features: { kind: string; id: string }[];
+    features: Descriptor[];
+    schema_version: string;
     maps?: Record<string, unknown>;
   };
   playbackFile: File;
   frameAt(seconds: number): number;
   loadTrack(id: string): Promise<SampledTrack>;
   readMap(role: string): Promise<unknown>;
+  loadPerformance(): Promise<Estimates>;
   loadAcoustics(): Promise<SampledTrack>;
   loadTransitions(): Promise<TransitionTrack>;
 }
@@ -26,38 +29,33 @@ export async function openTimeline(files: File[], original?: File, options: { ve
   const recording = await kit.Recording.open(files, original);
   const { features, maps, source } = recording.manifest;
   check();
-  const used = new Set<string>();
-  async function loadFeature(kind: string) {
-    const descriptor = features.find(feature => feature.kind === kind);
-    if (!descriptor) return null;
+  const tracks = new Map<string, SampledTrack>();
+  for (const descriptor of features) {
     check();
-    used.add(descriptor.id);
-    return recording.loadTrack(descriptor.id);
+    const track = await recording.loadTrack(descriptor.id);
+    if (!tracks.has(descriptor.kind)) tracks.set(descriptor.kind, track);
   }
-  const bands = await Promise.all(['low', 'mid', 'high'].map(async band => {
-    const track = await loadFeature('band_' + band);
+  const bands = ['low', 'mid', 'high'].map(band => {
+    const track = tracks.get('band_' + band);
     if (!track) throw new Error('Missing timeline track: band_' + band);
     return track;
-  }));
-  const attacks = [];
-  for (const kind of ['attack_low', 'attack_mid', 'attack_high']) attacks.push(await loadFeature(kind));
-  const chroma = [];
-  for (const kind of chromaKinds) chroma.push(await loadFeature(kind));
+  });
+  const attacks = ['attack_low', 'attack_mid', 'attack_high'].map(kind => tracks.get(kind) ?? null);
+  const chroma = chromaKinds.map(kind => tracks.get(kind) ?? null);
+  const notes = maps?.performance ? await recording.loadPerformance() : null;
   const acoustics = maps?.acoustics ? await recording.loadAcoustics() : null;
   const transitions = maps?.transitions ? await recording.loadTransitions() : null;
   if (options.verifyAll) {
-    for (const descriptor of features) {
-      check();
-      if (!used.has(descriptor.id)) await recording.loadTrack(descriptor.id);
-    }
     for (const role of Object.keys(maps ?? {})) {
       check();
-      if (role !== 'acoustics' && role !== 'transitions') await recording.readMap(role);
+      if (role !== 'acoustics' && role !== 'transitions' && role !== 'performance') await recording.readMap(role);
     }
   }
   check();
   return {
-    playbackFile: recording.playbackFile, source,
+    playbackFile: recording.playbackFile, source, schema: recording.manifest.schema_version,
+    bank: featureBank(features, tracks, seconds => recording.frameAt(seconds), source.sample_rate_hz,
+      source.frame_count, notes, transitions),
     durationSeconds: source.frame_count / source.sample_rate_hz,
     sampleVisual: createVisualSampler({
       frameAt: seconds => recording.frameAt(seconds), sampleRate: source.sample_rate_hz, channels: source.channels,

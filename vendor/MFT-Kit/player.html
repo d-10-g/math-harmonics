@@ -17,6 +17,17 @@ audio{width:100%;margin:1.25rem 0 .25rem}p{color:#b6c6ce;overflow-wrap:anywhere;
   overflow:hidden;border-radius:9px;background:#334452}
 .signals-grid div{min-width:0;padding:.65rem .8rem;background:#101b24}
 .signals-grid dt{font-size:.78rem;color:#b6c6ce}.signals-grid dd{margin:.28rem 0 0;font:.95rem ui-monospace,monospace;color:#e6ecf2}
+#performance{margin:1.1rem 0}#held,#sample{font:.95rem ui-monospace,monospace;color:#74edcd}
+.roll-head,#explore:not([hidden]){display:flex;align-items:baseline;justify-content:space-between;gap:.55rem;flex-wrap:wrap}
+#explore{font-size:.9rem;margin:1.2rem 0;padding:.7rem 0;border-block:1px solid #334452}
+#track{max-width:100%}#sample{margin-left:auto;overflow-wrap:anywhere}
+#roll{height:clamp(230px,31vh,355px);margin:.3rem 0 .65rem;background:#091119;border-radius:9px;border:1px solid #334452}
+.with-notes .stage canvas{height:clamp(95px,15vh,180px)}.with-notes .stagefoot{padding:.6rem 1rem}
+.with-notes audio{margin:.65rem 0 0}.with-notes #status{margin:.3rem 0}
+@media(max-width:600px){.files{gap:.4rem}.files label{padding:.6rem;font-size:.82rem}.meters{gap:.6rem}.stagefoot{gap:.6rem}#track{width:100%}}
+@media(min-width:760px){#acoustic-signals .signals-grid{grid-template-columns:repeat(5,1fr)}}
+@media(max-width:759px){.signals-grid{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:760px) and (max-width:1000px){#performance .signals-grid{grid-template-columns:repeat(4,1fr)}}
 </style><script defer src="mft.js"></script><script defer src="visual.js"></script>
 </head><body><main><header><h1>Signal player</h1><div class="files">
 <label>Choose MFT folder<input type="file" id="package" webkitdirectory multiple aria-label="Choose MFT folder"></label>
@@ -25,6 +36,22 @@ audio{width:100%;margin:1.25rem 0 .25rem}p{color:#b6c6ce;overflow-wrap:anywhere;
 <div class="stagefoot"><div class="meters"><span class="meter" style="--tone:#74edcd"><i class="dot"></i>Low band</span><span class="meter" style="--tone:#ffbb73"><i class="dot"></i>Mid band</span><span class="meter" style="--tone:#adadff"><i class="dot"></i>High band</span></div><label>Timing <select id="alignment"><option value="causal">Strict causal</option><option value="visual">Perceptual center</option></select></label><output id="frame">Frame —</output></div></div>
 <audio controls preload="auto" aria-label="Recording playback"></audio>
 <p id="status" role="status">Choose the .mft folder to play.</p>
+<section id="performance" aria-labelledby="roll-heading" hidden>
+<div class="roll-head"><h2 class="signals-header" id="roll-heading">Estimated notes · last 5 seconds</h2>
+<output id="held" aria-label="Active keys">—</output></div>
+<canvas id="roll" aria-label="Past notes by pitch. Brighter notes have higher velocity."></canvas>
+<dl class="signals-grid">
+  <div title="Most prominent key in the lower register"><dt>Bass</dt><dd>—</dd></div>
+  <div title="Most prominent key above B2"><dt>Lead</dt><dd>—</dd></div>
+  <div title="Signed offset from the lead key"><dt>Lead tuning</dt><dd>—</dd></div>
+  <div title="Lead level on a 1–127 scale"><dt>Lead velocity</dt><dd>—</dd></div>
+  <div title="Best supported chord template"><dt>Chord</dt><dd>—</dd></div>
+  <div><dt>Chord fit</dt><dd>—</dd></div>
+  <div title="Pulse estimate over six seconds"><dt>Pulse (BPM)</dt><dd>—</dd></div>
+  <div><dt>Pulse strength</dt><dd>—</dd></div>
+</dl></section>
+<section id="explore" hidden><label for="track">Track at playhead</label>
+<select id="track"></select><output id="sample">—</output></section>
 <section id="acoustic-signals" aria-labelledby="acoustic-signals-heading" hidden>
 <h2 class="signals-header" id="acoustic-signals-heading">Acoustic signals</h2>
 <dl class="signals-grid">

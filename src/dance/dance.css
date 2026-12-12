@@ -592,3 +592,111 @@ input::-webkit-slider-thumb {
     padding: 0 4px;
   }
 }
+header .open-audio {
+  color: #90f8e4;
+  background: #123430;
+}
+.processing,
+.mft-mix {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.processing {
+  width: max-content;
+  font-size: 13px;
+}
+.processing button {
+  background: #413857;
+}
+.mft-mix {
+  background: #141121;
+  padding: 6px 10px;
+  color: #c6e6e6;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.mft-mix select,
+.mft-mix button {
+  background: #242038;
+  padding: 0 26px 0 10px;
+  border-radius: 8px;
+  width: auto;
+  height: 32px;
+  min-height: 32px;
+}
+.mft-mix button {
+  padding: 0 10px;
+}
+@media (max-width: 1220px) {
+  .upload span {
+    display: none;
+  }
+  header .open-audio span {
+    display: inline;
+  }
+}
+@media (max-width: 940px) {
+  header .open-audio span {
+    display: none;
+  }
+  .mft-mix {
+    gap: 5px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 720px) {
+  .mft-mix {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .mft-mix select {
+    width: 100%;
+    min-width: 0;
+  }
+  .mft-mix label {
+    min-width: 0;
+  }
+  .mft-mix label:first-of-type {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .mft-mix button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .mft-mix span {
+    font-size: 10px;
+  }
+  header .back small {
+    font-size: 9px;
+  }
+}
+@media (max-width: 620px) {
+  header {
+    gap: 3px;
+    padding: 5px;
+  }
+  header button,
+  header .upload {
+    padding-inline: 5px;
+  }
+  h1 {
+    padding-inline: 4px;
+    font-size: 17px;
+    gap: 5px;
+  }
+}
+@media (max-width: 360px) {
+  h1 svg {
+    display: none;
+  }
+  .mft-mix label:first-of-type {
+    font-size: 0;
+    gap: 0;
+  }
+  .mft-mix select {
+    font-size: 11px;
+  }
+}

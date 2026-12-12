@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { setAudioBands, clearAudioBands } from '../lib/clock';
 import { parseMidi, type ParsedMidi } from '../lib/midi';
-import { browserFolder, chooseMusicFolder, supportsDirectoryPicker, type MusicFolder } from './folder';
+import { audioSelection, browserFolder, chooseMusicFolder, supportsDirectoryPicker, type MusicFolder } from './folder';
 import type { Alignment, MftVisualTimeline } from './visualSignals';
 import { exampleFolder, exampleScore, exampleTrack } from './example';
 import { MFT_VIEWS, type MftView } from './views';
+
+import { audioTypes } from './browserBuild';
+import { defaults, mapTimeline, trackLabel, type Mapping, type ResponseMode, type Target } from './performance';
+import { PerformanceRoll } from './PerformanceRoll';
 
 type Timeline = Awaited<ReturnType<MusicFolder['prepare']>>;
 export type Driver = 'midi' | 'mft' | 'both';
@@ -25,7 +29,7 @@ function PackageDownload({ download }: { download: () => Promise<void> }) {
       } finally {
         setBusy(false);
       }
-    }}>{busy ? 'Preparing ZIP…' : 'Download .mft package'}</button>
+    }}>{busy ? 'Preparing ZIP…' : 'Download .mft.zip'}</button>
     {error && <div role="alert">{error}</div>}
   </>;
 }
@@ -52,6 +56,11 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
   const [scoreReady, setScoreReady] = useState(false);
   const [scoreError, setScoreError] = useState('');
   const [timeline, setTimeline] = useState<Timeline>();
+  const [mapping, setMapping] = useState<Mapping>(defaults);
+  const mapped = useMemo(() => timeline && mapTimeline(timeline, mapping), [timeline, mapping]);
+  useEffect(() => {
+    onRecording(mapped ? {name, timeline:mapped} : null);
+  }, [name, mapped, onRecording]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [measurement, setMeasurement] = useState('');
   const [choosing, setChoosing] = useState(false);
@@ -77,7 +86,7 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
     setStatus(selection.tracks.length ? '' : 'No WAV, MP3, M4A or AIFF files at the top level. Choose the folder containing your recordings.');
   };
   useEffect(() => {
-    onRecording(null);
+    setMapping(defaults);
     if (!name || !folder) return;
     const request = new AbortController();
     const media = mediaRef.current;
@@ -96,9 +105,8 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
       media.src = url;
       if (folder === exampleFolder) media.currentTime = 12;
       setTimeline(result);
-      onRecording({ name, timeline: result });
       const channels = result.source.channels === 2 ? 'stereo' : 'mono';
-      report(result.packageStatus + ' · ' + result.source.sample_rate_hz + ' Hz · ' + channels);
+      report((folder.single ? name + ' · ' : '') + result.packageStatus + ' · ' + result.source.sample_rate_hz + ' Hz · ' + channels);
     }).catch(error => {
       if (!request.signal.aborted) {
         report(error instanceof Error ? error.message : String(error));
@@ -142,7 +150,7 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
       lastTime = media.currentTime;
       const { levels, centroid, width, shift, event } = timeline.sample(lastTime, alignment);
       if (driver !== 'midi') setAudioBands(levels[0], levels[1], levels[2]);
-      setMeasurement([centroid == null ? '' : Math.round(centroid) + ' Hz centroid',
+      setMeasurement([timeline.bank.description(lastTime, alignment, mapping.feature), centroid == null ? '' : Math.round(centroid) + ' Hz centroid',
         width == null ? '' : Math.round(width * 100) + '% low-band stereo width',
         shift == null ? '' : shift + ' st harmonic shift', event?.replaceAll('_', ' ')].filter(Boolean).join(' · '));
     };
@@ -154,9 +162,25 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
       media.removeEventListener('seeked', sample);
       if (driver !== 'midi') clearAudioBands();
     };
-  }, [timeline, alignment, mediaRef, enabled, driver]);
+  }, [timeline, mapping.feature, alignment, mediaRef, enabled, driver]);
 
   return <div hidden={!visible} className="min-w-0 space-y-2 text-xs text-indigo-100" data-spatial-section="Music folder">
+    <label className="relative flex cursor-pointer items-center justify-center rounded-lg border border-cyan-200/40 bg-cyan-300/15 px-3 py-3 font-semibold text-cyan-100 hover:bg-cyan-300/25 focus-within:ring-2">
+      Open audio · Analyze with MFT
+      <input type="file" accept={audioTypes} aria-label="Open audio and analyze with MFT"
+        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        onChange={e => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (!file) return;
+          ++pickerAttempt.current;
+          setChoosing(false);
+          choose(audioSelection(file));
+          setName(file.name);
+          onSelect();
+        }} />
+    </label>
+    <p className="text-[11px] text-indigo-200/80">MFT Kit 1.5.0 · On-device analysis. Choose a WAV, MP3 or M4A. Reopen a saved .mft.zip here to skip analysis.</p>
     {hasDirectoryPicker &&
       <button type="button" data-spatial-browser className={field + ' cursor-pointer hover:bg-indigo-900'}
         disabled={choosing} onClick={async () => {
@@ -196,7 +220,7 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
         }} />
     </label>
     {pickerError && <div role="alert" className="break-words text-amber-200">{pickerError}</div>}
-    {folder && folder !== exampleFolder && <label className="block">Audio in {folder.name}
+    {folder && !folder.single && folder !== exampleFolder && <label className="block">Audio in {folder.name}
       <select className={field} value={name} aria-label="Audio file" onChange={e => {
         const selected = e.target.value;
         onSelect();
@@ -209,10 +233,10 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
         {folder.tracks.map(track=><option key={track}>{track}</option>)}
       </select>
     </label>}
-    {folder === exampleFolder && !name && enabled && <button className={field} onClick={() => {
-      setName(exampleTrack);
-      setScoreName(exampleScore);
+    {!name && enabled && <button className={field} onClick={() => {
+      setFolder(exampleFolder); setName(exampleTrack); setScoreName(exampleScore);
     }}>Load The Rite of Spring example</button>}
+
     {name && timeline && !enabled && <button className={field} onClick={onSelect}>Use {name}</button>}
     {name && timeline && enabled && <>
       {folder.scores.length > 0 && <label className="block">Companion MIDI
@@ -240,14 +264,49 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
           {driver === 'both' && (view === 'flight' ? ' MIDI notes join the same flight and appear in the score strip.' : ' The foreground strip follows notes from the MIDI score.')}
         </span>
       </label>}
-      {!folder.scores.length && <p className="text-indigo-200/80">Add a .mid or .midi file to this folder and reopen it to enable MIDI and Both.</p>}
+      {driver !== 'midi' && <div className="space-y-2 rounded-lg border border-cyan-200/15 bg-black/20 p-2" data-spatial-section="MFT response">
+        <div className="text-cyan-100" data-spatial-status>
+          MFT {timeline.schema} · {timeline.bank.descriptors.length} tracks
+          {timeline.bank.notes && ' · ' + timeline.bank.notes.events.length.toLocaleString() + ' estimated notes'}
+        </div>
+        {timeline.bank.notes && <>
+          <PerformanceRoll timeline={timeline} media={mediaRef} clock={alignment}/>
+          <label className="block">Music response
+            <select className={field} aria-label="Music response" value={mapping.mode}
+              onChange={e => setMapping({...mapping, mode:e.target.value as ResponseMode})}>
+              <option value="performance">Performance · notes and harmony</option>
+              <option value="rhythm">Rhythm · pulse and attacks</option>
+              <option value="spectrum">Spectrum · chroma and bands</option>
+            </select>
+          </label>
+        </>}
+        <label className="block">Extra modulation
+          <select className={field} aria-label="MFT feature" value={mapping.feature}
+            onChange={e => setMapping({...mapping, feature:e.target.value})}>
+            <option value="">Off</option>
+            {timeline.bank.descriptors.map(d => <option key={d.id} value={d.kind} disabled={!d.shape[0]}>
+              {trackLabel(d.kind)}{!d.shape[0] && ' · clip too short'}
+            </option>)}
+          </select>
+        </label>
+        {mapping.feature && <label className="block">Drive
+          <select className={field} aria-label="Modulation target" value={mapping.target}
+            onChange={e => setMapping({...mapping,target:e.target.value as Target})}>
+            <option value="lift">Lift and intensity</option>
+            <option value="twist">Twist and drift</option>
+            <option value="spark">Attack highlights</option>
+          </select>
+        </label>}
+        <div className="min-h-8 tabular-nums text-[11px] text-cyan-100/90" data-spatial-status>{measurement}</div>
+      </div>}
+      {!folder.scores.length && !folder.single && <p className="text-indigo-200/80">Add a .mid or .midi file to this folder and reopen it to enable MIDI and Both.</p>}
       {scoreError && <div role="alert">{scoreError}</div>}
     </>}
     {timeline && enabled && <select aria-label="Timeline alignment" className="w-full bg-slate-900" value={alignment}
       onChange={e => onAlignment(e.target.value as Alignment)}>
       <option value="causal">Strict causal</option><option value="visual">Perceptual center</option>
     </select>}
-    <div role={failed ? 'alert' : 'status'} className="break-words">{status}</div>
+    <div data-spatial-status role={failed ? 'alert' : 'status'} className="break-words">{status}</div>
     {name && !timeline && !failed && <div className="flex items-center justify-between gap-2">
       <span className="tabular-nums">{elapsedSeconds}s elapsed</span>
       <button type="button" className="rounded border border-white/25 px-3 py-1" onClick={() => {
@@ -258,7 +317,7 @@ export function TimelineControls({ enabled, visible, mediaRef, driver, onDriver,
     </div>}
     {timeline?.downloadPackage && enabled && <PackageDownload key={name} download={timeline.downloadPackage} />}
     {failed && <button type="button" className={field} onClick={()=>setRetry(n=>n+1)}>Retry package check</button>}
-    <div data-spatial-status>{measurement}</div>
+
     <audio hidden={!enabled || !timeline} controls ref={mediaRef} aria-label="Timeline audio" className="w-full min-w-0"
       onError={() => { if (mediaRef.current?.hasAttribute('src')) setStatus('This browser could not play the verified WAV.'); }}
       onTimeUpdate={e => onAtStart(e.currentTarget.currentTime === 0)}

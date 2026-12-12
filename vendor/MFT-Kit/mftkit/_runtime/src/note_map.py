@@ -24,7 +24,7 @@ def geometry(rate):
     return width(160), hop, ((width(640)-width(160))//2) % hop
 
 
-def spectra(wav):
+def spectra(wav, observer=None):
     """Yield start and log full-scale spectral amplitudes on a semitone grid."""
     rate = wav.info["sample_rate_hz"]
     if wav.info["frame_count"] > MAX_ENRICHED_SECONDS*rate:
@@ -43,6 +43,8 @@ def spectra(wav):
         pending.extend(frames[discarded:])
         while len(pending) >= width:
             powers = fft.powers(pending[:width], 1 << (wav.analysis_bits-1))
+            if observer is not None:
+                observer(start, powers)
             values = []
             for j, frac in bins:
                 amp = 0.
@@ -139,7 +141,7 @@ def candidates(values, note_threshold, program_threshold):
             for k,fits in sorted(values.items()) if fits["any"] >= note_threshold]
 
 
-def extract(package, source, model_path, output, *, voice_reference=None):
+def extract(package, source, model_path, output, *, voice_reference=None, observer=None):
     model, digest = read_model(model_path)
     if voice_reference is not None:
         voice, voice_hash = _read_calibration(voice_reference,validate_voice)
@@ -148,7 +150,7 @@ def extract(package, source, model_path, output, *, voice_reference=None):
         width, hop, first = geometry(wav.info["sample_rate_hz"])
         data = bytearray(b'{"windows":[')
         count = 0
-        for start,spectrum in spectra(wav):
+        for start,spectrum in spectra(wav, observer):
             hits = candidates(scores(spectrum,model),model["note_threshold"],model["program_threshold"])
             window = [start,start+width,hits]
             if voice_reference is not None:

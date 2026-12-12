@@ -11,6 +11,7 @@ export type Show = {
   energy: number;
   focus: number;
   freePlay: boolean;
+  audioMotion?: (time: number) => { light: number; energy: number };
   live: LiveHit[][];
 };
 
@@ -190,12 +191,13 @@ export function makeStage() {
   const update = (show: Show, now: number, immersive: boolean, stacked = false) => {
     const t = show.freePlay ? now : (show.audio?.currentTime ?? 0);
     const beat = beatAt(show.score, t);
+    const motion = show.freePlay ? undefined : show.audioMotion?.(t);
     sky.uniforms.uTime.value = immersive ? 0 : t;
     for (let i = 0; i < 3; i++) {
       const { cat, group, arch, rim, pulse, shadow, feet, diamonds, marker, meters, under, light } = lanes[i];
       const part = show.parts[i];
       const response = samplePart(part, t, show.live[i], now);
-      const pose = cat.update(t, beat, response, show.energy, show.move);
+      const pose = cat.update(t, beat, response, Math.min(1.45, show.energy * (motion?.energy ?? 1)), show.move);
       group.visible = show.focus === -1 || i === show.focus;
       const back = stacked && i !== 1;
       group.position.set(
@@ -205,7 +207,7 @@ export function makeStage() {
       );
       arch.visible = group.visible;
       arch.position.set(group.position.x * (stacked ? 1.16 : 1.28), 1.63 + group.position.y, -2.68);
-      hits.setComponent(i, response.pulse);
+      hits.setComponent(i, response.pulse + (motion?.light ?? 0));
       shadow.position.x = pose.hip.x * Math.cos(pose.spin);
       shadow.position.z = -pose.hip.x * Math.sin(pose.spin);
       shadow.material.uniforms.opacity.value = 0.93 - pose.lift * 0.65;
@@ -216,7 +218,7 @@ export function makeStage() {
       }
       rim.material.opacity = 0.61 + 0.39 * response.pulse;
       under.material.uniforms.opacity.value = 0.21 + 0.29 * response.pulse;
-      light.material.uniforms.opacity.value = 0.17 + 0.1 * response.pulse;
+      light.material.uniforms.opacity.value = 0.17 + 0.1 * response.pulse + 0.15 * (motion?.light ?? 0);
       const latest = response.strikes[0];
       pulse.visible = !!latest;
       if (latest) {

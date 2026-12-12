@@ -1,10 +1,12 @@
 """Generate the optional eight-second stereo example in a new demo directory."""
 import math
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import wave
+from pathlib import Path
+
+from mftkit import TimelineReader, export_notes, export_tracks
 
 
 def make_demo(folder):
@@ -27,6 +29,10 @@ def make_demo(folder):
     subprocess.run([sys.executable, "-E", "-s", "-B", "-m", "mftkit", "build",
                     str(path), str(path.with_suffix(".mft"))], cwd=folder.parent, check=True,
                    stdout=subprocess.DEVNULL)
+    with TimelineReader(path.with_suffix(".mft")) as reader:
+        for suffix in (".mid", ".csv"):
+            export_notes(reader, path.with_suffix(suffix))
+        export_tracks(reader, path.with_suffix(".tracks.csv"))
 
 
 if __name__ == "__main__":

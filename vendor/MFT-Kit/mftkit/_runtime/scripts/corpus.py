@@ -17,7 +17,7 @@ from src import music_map, note_map, percussion_map, sampler_map
 from src.enriched import SCHEMAS
 from src.pcm import WavReader
 from src.policy import MAX_ENRICHED_SECONDS, MflError, PROJECT_ROOT
-from src.timeline import (CORPUS_SCHEMA, TimelineReader, _directory, _file, _new_output, analyze,
+from src.timeline import (CORPUS_SCHEMA, PERFORMANCE_SCHEMA, TimelineReader, _directory, _file, _new_output, analyze,
                           canonical_json)
 
 CORPUS = PROJECT_ROOT/"timelines"/"corpus"
@@ -68,9 +68,10 @@ def save_map(folder, desc, payload):
         os.close(fd)
 
 
-def build_maps(source, work, combined, meta, parent, *, with_score=True):
+def build_maps(source, work, combined, meta, parent, *, with_score=True, performance=None):
     name, slug = select(meta["sha256"])
-    perc = percussion_map.extract(combined, source, work/"percussion")
+    perc = percussion_map.extract(combined, source, work/"percussion",
+                                  observer=performance.rhythm if performance else None)
     if name != "dmperc":
         music_map.extract(combined, source, work/"music")
         if slug:
@@ -81,7 +82,14 @@ def build_maps(source, work, combined, meta, parent, *, with_score=True):
         elif name == "chromatic_2_chan":
             chromatic_duet.apply(combined, source, PANEL/"duet_dictionary.json", work/"notes")
         else:
-            note_map.extract(combined, source, PANEL/"model.json", work/"notes")
+            note_map.extract(combined, source, PANEL/"model.json", work/"notes",
+                             observer=performance.observe if performance else None)
+    if performance and (slug or name in ("dmperc", "chromatic_2_chan")):
+        # The calibrated alternate backends use their own grids.
+        with WavReader(source, allow_float=True) as wav:
+            for _ in note_map.spectra(wav, performance.observe):
+                pass
+            require(wav.sha256==meta["sha256"], "performance source differs")
     if name and with_score:
         score_map(name, source, meta, parent, work/"score")
     if slug == "squee":
@@ -99,7 +107,7 @@ def build_maps(source, work, combined, meta, parent, *, with_score=True):
         save_map(work/"drums", desc, payload)
 
 
-def publish(work, base, destination):
+def publish(work, base, destination, extra=()):
     # Complete and hash all maps before creating the final package.
     maps = {}
     for role in sorted(SCHEMAS):
@@ -110,6 +118,11 @@ def publish(work, base, destination):
             maps[role] = desc
     manifest = {**base, "schema_version":CORPUS_SCHEMA, "maps":maps,
                 "combined_manifest_sha256":hashlib.sha256(canonical_json(base)).hexdigest()}
+    if extra:
+        manifest.update(schema_version=PERFORMANCE_SCHEMA, features=[*base["features"], *extra])
+        for t in extra:
+            filename = t["id"]+".f64le"
+            os.rename(work/"performance_features"/filename, work/"base"/"features"/filename)
     from src.enriched import validate_manifest
     validate_manifest(manifest)
     root = _new_output(destination)
@@ -191,12 +204,12 @@ def verify(source, destination):
 
 
 def select_profile(requested, frames, rate):
-    if requested not in ("auto", "combined", "enriched"):
-        raise MflError("profile must be auto, combined or enriched")
+    if requested not in ("auto", "combined", "enriched", "performance"):
+        raise MflError("profile must be auto, combined, enriched or performance")
     fits_maps = frames <= MAX_ENRICHED_SECONDS * rate
     if requested == "auto":
-        return "enriched" if fits_maps else "combined"
-    if requested == "enriched" and not fits_maps:
+        return "performance" if fits_maps else "combined"
+    if requested in ("performance", "enriched") and not fits_maps:
         raise MflError(f"enriched maps support at most {MAX_ENRICHED_SECONDS} seconds; use auto or combined")
     return requested
 
@@ -211,14 +224,21 @@ def assemble(source, work, destination, *, with_score, profile="enriched", with_
         return
     base = analyze(source, work/"base", profile="combined")
     require(base["source"] == meta, "original changed during combined pass")
+    from src.performance import Performance
+    performance = Performance(meta) if selected == "performance" else None
     build_maps(source, work, work/"base", meta, hashlib.sha256(canonical_json(base)).hexdigest(),
-               with_score=with_score)
+               with_score=with_score, performance=performance)
+    extra = ()
+    if performance:
+        extra, desc, payload = performance.finish(hashlib.sha256(canonical_json(base)).hexdigest(),
+                                                  work/"performance_features")
+        save_map(work/"performance",desc,payload)
     if with_kit_maps:
         from src import acoustic_map, transition_map
         acoustic_map.extract(work/"base", source, work/"acoustics")
         transition_map.extract(work/"base", work/"percussion", work/"transitions")
     require(original(source) == meta, "original changed during map extraction")
-    publish(work, base, destination)
+    publish(work, base, destination, extra)
 
 
 def build(source, output):

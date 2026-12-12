@@ -4,9 +4,15 @@ import { pocketGroove, arrange, CATS, type Arrangement, type Cue } from './score
 import { addVoice, RATE } from './synth';
 import type { LiveHit } from './choreography';
 
-export type Track = { id: string; name: string; audio: string; score: Arrangement };
+import type { Prepared, Progress } from '../mft/folder';
+import { exampleFolder, exampleTrack } from '../mft/example';
+import { danceRecording } from './recording';
+
+export type Track = { recording?: Prepared; id: string; name: string; audio: string; score: Arrangement };
 export const DEMO = 'pocket';
 export const DEMO_NAME = 'Pocket Groove';
+export const MFT_DEMO = 'mft';
+export const MFT_DEMO_NAME = 'The Rite of Spring · MFT excerpt';
 
 function synthesize(score: ParsedMidi, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -32,7 +38,21 @@ function synthesize(score: ParsedMidi, signal: AbortSignal): Promise<string> {
     worker.postMessage(score);
   });
 }
-export async function loadTrack(id: string, signal: AbortSignal, files: File[] = []): Promise<Track> {
+export async function loadTrack(
+  id: string,
+  signal: AbortSignal,
+  files: File[] = [],
+  progress: Progress = () => {},
+): Promise<Track> {
+  if (id === 'recording' || id === MFT_DEMO) {
+    const { audioSelection } = await import('../mft/folder');
+    const folder = id === MFT_DEMO ? exampleFolder : audioSelection(files[0]);
+    const recording = await folder.prepare(id === MFT_DEMO ? exampleTrack : files[0].name, progress, signal);
+    signal.throwIfAborted();
+    const score = danceRecording(recording, 'visual');
+    const name = id === MFT_DEMO ? MFT_DEMO_NAME : files[0].name;
+    return { id, name, score, recording, audio: URL.createObjectURL(recording.playbackFile) };
+  }
   const builtIn = MIDI_LIBRARY.find((t) => t.id === id);
   let midi: ParsedMidi, name: string, audioFile: File | undefined;
   if (id === DEMO) {

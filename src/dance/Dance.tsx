@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowLeft,
   AudioLines,
@@ -21,7 +21,11 @@ import ErrorBoundary from '../components/ErrorBoundary';
 import { MIDI_LIBRARY } from '../lib/musicLibrary';
 import { CATS, noteName, type Part } from './score';
 import { samplePart, type Move } from './choreography';
-import { DEMO, DEMO_NAME, LivePads, loadTrack, releaseTrack, type Track } from './player';
+import { DEMO, DEMO_NAME, MFT_DEMO, MFT_DEMO_NAME, LivePads, loadTrack, releaseTrack, type Track } from './player';
+import { audioTypes } from '../mft/browserBuild';
+import { trackLabel } from '../mft/performance';
+import type { Alignment } from '../mft/visualSignals';
+import { danceRecording } from './recording';
 import Theater, { store } from './Theater';
 import './dance.css';
 
@@ -106,6 +110,9 @@ function Dance() {
   const [message, setMessage] = useState('Loading the band…');
   const [input, setInput] = useState<MIDIAccess>();
   const [liveStatus, setLiveStatus] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [clock, setClock] = useState<Alignment>('visual');
+  const [feature, setFeature] = useState('');
   const [jamOnly, setJamOnly] = useState(false);
   const audio = media.current;
   const start = async (a: HTMLMediaElement) => {
@@ -120,9 +127,12 @@ function Dance() {
   const change = async (id: string, files?: File[]) => {
     request.current?.abort();
     const controller = (request.current = new AbortController());
-    setMessage('Loading the band…');
+    setAnalyzing(id === 'recording');
+    setMessage(id === 'recording' ? 'Opening audio…' : 'Loading the band…');
     try {
-      const next = await loadTrack(id, controller.signal, files);
+      const next = await loadTrack(id, controller.signal, files, (status) => {
+        if (!controller.signal.aborted) setMessage(status);
+      });
       const a = media.current;
       if (controller.signal.aborted || !a) {
         releaseTrack(next);
@@ -136,6 +146,8 @@ function Dance() {
       a.playbackRate = a.defaultPlaybackRate;
       setRoutes(['auto', 'auto', 'auto']);
       setTrack(next);
+      setFeature('');
+      setClock('visual');
       setMessage('');
       setJamOnly(false);
       setFocus(-1);
@@ -143,10 +155,12 @@ function Dance() {
       await start(a);
     } catch (e) {
       if (!controller.signal.aborted) setMessage(e instanceof Error ? e.message : 'Could not open this score.');
+    } finally {
+      if (!controller.signal.aborted) setAnalyzing(false);
     }
   };
   useEffect(() => {
-    void change(DEMO);
+    void change(new URLSearchParams(location.search).get('song') === MFT_DEMO ? MFT_DEMO : DEMO);
     return () => {
       request.current?.abort();
       releaseTrack(loaded.current);
@@ -222,12 +236,27 @@ function Dance() {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [toggle, jam]);
-  const parts = track?.score.auto.map((p, i) =>
+  const recording = track?.recording;
+  const score = useMemo(
+    () => (recording && clock === 'causal' ? danceRecording(recording, clock) : track?.score),
+    [recording, clock, track],
+  );
+  const parts = score?.auto.map((p, i) =>
     jamOnly
       ? { ...p, notes: [], turns: [], sustain: new Map() }
-      : (track.score.channels.find((k) => k.id === routes[i]) ?? p),
+      : (score.channels.find((k) => k.id === routes[i]) ?? p),
   );
-  const ready = !!track && !!audio;
+  const ready = !!track && !!audio && !!score;
+  const audioMotion = recording
+    ? (t: number) => {
+        const { bank } = recording;
+        const beat = bank.pulse(t, clock);
+        const accent = feature
+          ? (bank.intensity(feature, t, clock) ?? 0)
+          : Math.max(beat, bank.read('attack_strength', t, clock));
+        return { energy: 0.86 + 0.54 * accent, light: accent + 0.35 * bank.read('tonal_fraction', t, clock) };
+      }
+    : undefined;
   const openXR = async () => {
     try {
       await store.enterVR();
@@ -271,6 +300,8 @@ function Dance() {
           <AudioLines />
           <select aria-label="Song" value={track?.id ?? DEMO} onChange={(e) => void change(e.target.value)}>
             <option value={DEMO}>{DEMO_NAME}</option>
+            <option value={MFT_DEMO}>{MFT_DEMO_NAME}</option>
+            {track?.id === 'recording' && <option value="recording">{track.name}</option>}
             {track?.id === 'local' && <option value="local">{track.name}</option>}
             <optgroup label="Score library">
               {MIDI_LIBRARY.map((t) => (
@@ -281,6 +312,20 @@ function Dance() {
             </optgroup>
           </select>
           <ChevronDown />
+        </label>
+        <label className="upload open-audio" title="Analyze audio or reopen a saved .mft.zip">
+          <AudioLines />
+          <span>Open audio</span>
+          <input
+            type="file"
+            accept={audioTypes}
+            aria-label="Open audio and analyze with MFT"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void change('recording', [file]);
+            }}
+          />
         </label>
         <label className="upload" title="Choose a MIDI file, optionally with its matching audio">
           <FileMusic />
@@ -328,7 +373,8 @@ function Dance() {
               jam={jam}
               show={{
                 audio,
-                score: track.score,
+                score,
+                audioMotion,
                 parts: parts!,
                 focus,
                 move,
@@ -339,7 +385,24 @@ function Dance() {
             />
           </ErrorBoundary>
         )}
-        {message && (
+        {analyzing && (
+          <div className="notice processing" data-spatial-menu="MFT analysis">
+            <span role="status" data-spatial-status>
+              {message}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                request.current?.abort();
+                setAnalyzing(false);
+                setMessage('');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+        {message && !analyzing && (
           <button className="notice" role="status" onClick={() => setMessage('')}>
             {message}
           </button>
@@ -347,6 +410,48 @@ function Dance() {
       </section>
       {ready && (
         <>
+          {recording && (
+            <div className="mft-mix" data-spatial-menu="MFT response">
+              <span data-spatial-status>
+                MFT · {recording.bank.descriptors.length} tracks
+                {recording.bank.notes &&
+                  ' · ' + recording.bank.notes.events.length.toLocaleString() + ' estimated notes'}
+              </span>
+              <label>
+                Energy &amp; light
+                <select aria-label="MFT feature" value={feature} onChange={(e) => setFeature(e.target.value)}>
+                  <option value="">Pulse and attacks</option>
+                  {recording.bank.descriptors.map((d) => (
+                    <option key={d.id} value={d.kind} disabled={!d.shape[0]}>
+                      {trackLabel(d.kind)}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown />
+              </label>
+              <label>
+                <select
+                  aria-label="Timeline alignment"
+                  value={clock}
+                  onChange={(e) => setClock(e.target.value as Alignment)}
+                >
+                  <option value="visual">Perceptual center</option>
+                  <option value="causal">Strict causal</option>
+                </select>
+                <ChevronDown />
+              </label>
+              {recording.downloadPackage && (
+                <button
+                  type="button"
+                  data-spatial-browser
+                  title="Save the measurements and playback audio for reuse"
+                  onClick={() => void recording.downloadPackage!().catch((e) => setMessage(e.message))}
+                >
+                  Download .mft.zip + audio
+                </button>
+              )}
+            </div>
+          )}
           <div className="band" data-spatial-menu="Dancers">
             {CATS.map((cat, i) => (
               <div className="performer" key={cat.name} style={{ '--cat': cat.color } as CSSProperties}>
@@ -362,13 +467,13 @@ function Dance() {
                 </button>
                 <label className="route">
                   <select
-                    aria-label={cat.name + ' instrument'}
-                    value={routes[i]}
+                    aria-label={cat.name + (recording ? ' audio response' : ' instrument')}
+                    value={score.channels.some((v) => v.id === routes[i]) ? routes[i] : 'auto'}
                     disabled={jamOnly}
                     onChange={(e) => setRoutes(routes.map((r, k) => (i === k ? e.target.value : r)))}
                   >
-                    <option value="auto">Auto · {track.score.auto[i].name}</option>
-                    {track.score.channels.map((v) => (
+                    <option value="auto">Auto · {score.auto[i].name}</option>
+                    {score.channels.map((v) => (
                       <option value={v.id} key={v.id}>
                         {v.name}
                       </option>

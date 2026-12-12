@@ -1,0 +1,2 @@
+# Keep the supplied kit's CSV exports byte-identical across platforms.
+vendor/MFT-Kit/demo/*.csv -text whitespace=cr-at-eol

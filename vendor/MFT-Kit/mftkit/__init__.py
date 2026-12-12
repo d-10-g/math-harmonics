@@ -13,8 +13,10 @@ from ._runtime.import_receipt import (
 from ._runtime.src.timeline import TimelineReader as _EngineReader, _directory
 from ._runtime.src.policy import MflError
 
-__version__ = "1.4.0"
-PROFILES = ("auto", "combined", "enriched")
+from .performance import Note as Note, NoteTrack as NoteTrack, export_notes as export_notes, export_tracks as export_tracks
+
+__version__ = "1.5.0"
+PROFILES = ("auto", "combined", "enriched", "performance")
 
 
 class TimelineReader(_EngineReader):
@@ -62,7 +64,7 @@ class TimelineReader(_EngineReader):
 def build(wav, destination, *, profile="auto"):
     """Create and verify an MFT from local audio. Auto chooses by analysis duration."""
     if profile not in PROFILES:
-        raise MflError("profile must be auto, combined or enriched")
+        raise MflError("profile must be auto, combined, enriched or performance")
     if os.name != "posix":
         raise MflError("The Python extractor requires POSIX file operations. On Windows use WSL.")
     destination = Path(destination).absolute()
@@ -81,7 +83,7 @@ def ensure(wav, *, profile="auto"):
     import fcntl
     source = Path(wav).absolute()
     if profile not in PROFILES:
-        raise MflError("profile must be auto, combined or enriched")
+        raise MflError("profile must be auto, combined, enriched or performance")
     if import_format(source):
         destination = source.with_name(source.name + ".mft")
     elif source.suffix.lower() == ".wav":
@@ -97,6 +99,8 @@ def ensure(wav, *, profile="auto"):
         with TimelineReader.for_experiment(destination) as reader:
             reader.verify_source(source)
             actual = "enriched" if "maps" in reader.manifest else "combined"
+            if reader.manifest["schema_version"] == "0.7.0":
+                actual = "performance"
             if profile != "auto" and actual != profile:
                 raise MflError(f"existing sibling is {actual}; requested {profile}")
         return destination

@@ -1,3 +1,4 @@
+import { validatePerformance } from './validate-mft-performance';
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
 import { packageArchive } from '../src/mft/download';
@@ -16,7 +17,7 @@ import { openTimeline } from '../src/mft/recording';
 const scratch = await mkdtemp(path.join(tmpdir(), 'harmonic-mft-'));
 try {
   const kit = path.join(scratch, 'kit');
-  await cp('vendor/MFT-Kit', kit, { recursive: true });
+  await cp('vendor/MFT-Kit', kit, { recursive: true, filter: file => path.basename(file) !== 'demo' });
   execFileSync(process.env.MFT_PYTHON || 'python3', ['-B', 'make_demo.py'], { cwd: kit });
   await validateMftVisual(scratch, kit);
   const demo = path.join(kit, 'demo');
@@ -31,6 +32,7 @@ try {
   }
   const original = new File([await readFile(path.join(demo, 'Three bands.wav'))], 'renamed.wav');
   await validateMftFolder(files, original);
+  await validatePerformance(files, original);
   const timeline = await openTimeline(files, original);
   assert.equal(timeline.playbackFile, original);
   assert.deepEqual(timeline.sample(0, 'causal').levels, [0, 0, 0]);
